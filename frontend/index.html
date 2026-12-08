@@ -3,32 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>RhysticDB (dev)</title>
+  <title>RhysticDB</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header>
-    <h1>RhysticDB</h1>
-    <p class="sub">Dev playground: look up a card via the backend</p>
+  <header class="topbar">
+    <a href="#/search" class="logo">RhysticDB</a>
+    <nav>
+      <a href="#/search" data-nav="search">Search</a>
+      <a href="#/decks" data-nav="decks">Decks</a>
+      <a href="#/cubes" data-nav="cubes">Cubes</a>
+    </nav>
+    <div id="active-widget" class="active-widget"></div>
   </header>
+  <div id="banner"></div>
 
-  <main>
-    <form id="lookup">
-      <input id="name" list="suggestions" placeholder="Card name, e.g. Rhystic Study" autocomplete="off" />
-      <datalist id="suggestions"></datalist>
-      <button type="submit">Look up</button>
-      <button type="button" id="random">Random card</button>
-    </form>
-
-    <form id="search">
-      <input id="query" placeholder="Scryfall query, e.g. o:&quot;draw a card&quot; f:modern t:enchantment" />
-      <button type="submit">Search</button>
-    </form>
-
-    <p id="status"></p>
-    <section id="card"></section>
-    <section id="results"></section>
-  </main>
+  <main id="view"></main>
 
   <footer>
     Card data and images courtesy of <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>.
@@ -37,6 +27,10 @@
     Not approved or endorsed by Wizards or Scryfall.
   </footer>
 
-  <script src="app.js"></script>
+  <div id="modal" class="modal" hidden><div class="modal-box"><button class="modal-close" aria-label="Close">×</button><div id="modal-body"></div></div></div>
+  <div id="toasts" class="toasts"></div>
+  <img id="preview" class="preview" alt="" hidden />
+
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

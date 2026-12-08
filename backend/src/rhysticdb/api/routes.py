@@ -24,7 +24,7 @@ def _summarize(card: dict) -> dict:
     oracle_text = card.get("oracle_text") or "\n//\n".join(f.get("oracle_text", "") for f in faces)
     return {
         "id": card.get("id"),
-        "oracle_id": card.get("oracle_id"),
+        "oracle_id": card.get("oracle_id") or (faces[0].get("oracle_id") if faces else None),
         "name": card.get("name"),
         "mana_cost": card.get("mana_cost") or " // ".join(f.get("mana_cost", "") for f in faces),
         "cmc": card.get("cmc"),

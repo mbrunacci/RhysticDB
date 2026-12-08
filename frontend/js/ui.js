@@ -1,0 +1,93 @@
+// Small UI helpers: escaping, toasts, modal, card hover preview, card details.
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+export function toast(message, kind = "info") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.textContent = message;
+  document.getElementById("toasts").appendChild(el);
+  setTimeout(() => el.remove(), kind === "error" ? 6000 : 3000);
+}
+
+const modal = () => document.getElementById("modal");
+
+export function openModal(html) {
+  document.getElementById("modal-body").innerHTML = html;
+  modal().hidden = false;
+}
+
+export function closeModal() {
+  modal().hidden = true;
+  document.getElementById("modal-body").innerHTML = "";
+}
+
+export function initGlobalUi() {
+  modal().addEventListener("click", (e) => {
+    if (e.target === modal() || e.target.closest(".modal-close")) closeModal();
+  });
+  document.addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
+
+  // Hover any element with data-preview="<image url>" to see the full card.
+  const preview = document.getElementById("preview");
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target.closest("[data-preview]");
+    if (!t || !t.dataset.preview) return;
+    preview.src = t.dataset.preview;
+    preview.hidden = false;
+  });
+  document.addEventListener("mouseout", (e) => {
+    if (e.target.closest("[data-preview]")) preview.hidden = true;
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (preview.hidden) return;
+    const w = 250, h = 349, pad = 16;
+    const x = e.clientX + pad + w > window.innerWidth ? e.clientX - w - pad : e.clientX + pad;
+    const y = Math.min(e.clientY - h / 2, window.innerHeight - h - pad);
+    preview.style.left = `${x}px`;
+    preview.style.top = `${Math.max(pad, y)}px`;
+  });
+}
+
+const SHOWN_FORMATS = ["standard", "pioneer", "modern", "legacy", "vintage", "pauper", "premodern"];
+
+// Works for both search results (image) and local cards (image_normal).
+export function cardDetailsHtml(c) {
+  const img = c.image || c.image_normal;
+  const legal = SHOWN_FORMATS.map((f) => {
+    const s = c.legalities?.[f] || "?";
+    return `<span class="leg ${s}">${f}: ${esc(s.replace("_", " "))}</span>`;
+  }).join("");
+  return `
+    <div class="card-details">
+      ${img ? `<img src="${esc(img)}" alt="${esc(c.name)}" />` : ""}
+      <div>
+        <h2>${esc(c.name)} <small class="mana">${esc(c.mana_cost)}</small></h2>
+        <p><strong>${esc(c.type_line)}</strong></p>
+        <pre>${esc(c.oracle_text)}</pre>
+        ${c.set_name ? `<p class="muted">${esc(c.set_name)}${c.artist ? `, illustrated by ${esc(c.artist)}` : ""}</p>` : ""}
+        <div class="legal">${legal}</div>
+        ${c.scryfall_uri ? `<p><a href="${esc(c.scryfall_uri)}" target="_blank" rel="noopener">View on Scryfall</a></p>` : ""}
+      </div>
+    </div>`;
+}
+
+// Debounced autocomplete into a <datalist>.
+export function attachAutocomplete(input, datalist, fetcher, delay = 250) {
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {
+      try {
+        const items = await fetcher(q);
+        datalist.innerHTML = items.map((n) => `<option value="${esc(n)}">`).join("");
+      } catch {
+        /* suggestions are best effort */
+      }
+    }, delay);
+  });
+}

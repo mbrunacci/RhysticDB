@@ -46,10 +46,19 @@ backend/src/rhysticdb/
 - [x] Bulk data downloader: `uv run rhysticdb bulk download oracle_cards`.
 - Download Scryfall `oracle_cards` bulk file (one entry per unique card) into `data/`.
   Refresh weekly or after set releases (prices are not needed for now).
-- Load into SQLite or DuckDB (DuckDB reads JSON directly and is great for analysis).
+- [x] Load into SQLite (`uv run rhysticdb cards import`), with a name index that knows both faces
+  of double-faced cards. DuckDB can still read the raw `.jsonl.gz` for heavier analysis.
 - Key fields: `oracle_id`, `name`, `mana_cost`, `cmc`, `type_line`, `oracle_text`,
   `colors`, `color_identity`, `keywords`, `legalities`, `produced_mana`.
-- Switch the demo page to query our DB instead of the live API.
+- [x] Deck/cube building uses the local DB (paste lists, legality); browsing search still uses
+  Scryfall's search API.
+
+### Phase 1.5: Deck and cube building (done)
+- Libraries, create/delete, paste lists (MTGO/Arena/Moxfield), export, viewer/editor.
+- Format legality enforced on add/import; validation (copy limits, restricted, sizes).
+- "Under construction" + one active collection that search adds to.
+- Ideas next: mana curve and color stats, deck notes/description field in the UI,
+  duplicate a deck, sample hand, import from a Moxfield/CubeCobra URL.
 
 ### Phase 2: Decklists and cube lists
 - Find sources and check their terms of use before scraping anything. Candidates to research:

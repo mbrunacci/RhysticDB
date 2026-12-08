@@ -6,6 +6,8 @@ uv run rhysticdb bulk download oracle_cards --force
 uv run rhysticdb bulk status                    # offline: what we have locally and how old
 uv run rhysticdb bulk clean oracle_cards        # delete one type (asks first)
 uv run rhysticdb bulk clean --all --yes         # delete everything without asking
+uv run rhysticdb cards import                   # load oracle_cards into the local database
+uv run rhysticdb cards status
 """
 
 from __future__ import annotations
@@ -17,6 +19,9 @@ from datetime import datetime, timezone
 
 import httpx
 
+from rhysticdb import db
+from rhysticdb.cards import repo as cards_repo
+from rhysticdb.config import settings
 from rhysticdb.scryfall import ScryfallClient, ScryfallError
 from rhysticdb.scryfall.bulk import BulkDataManager, remote_size
 
@@ -135,8 +140,44 @@ async def _bulk_download(bulk_type: str, force: bool) -> None:
         if result.downloaded:
             print(f"\nSaved {result.path}")
             print(f"  {result.records:,} records, {_mb(result.bytes)}, updated {result.updated_at}")
+            if bulk_type == "oracle_cards":
+                print("Next: uv run rhysticdb cards import   (updates the local card database)")
         else:
             print(f"Already up to date: {result.path} (updated {result.updated_at})")
+
+
+def cards_import(mgr: BulkDataManager | None = None, db_path=None) -> int:
+    mgr = mgr or BulkDataManager()
+    meta = mgr.local_meta("oracle_cards")
+    if mgr.path("oracle_cards") is None:
+        print("No oracle_cards download found. First run:")
+        print("  uv run rhysticdb bulk download oracle_cards")
+        return 1
+    conn = db.connect(db_path or settings.db_path)
+    try:
+        db.init_db(conn)
+        print(f"Importing cards from {mgr.path('oracle_cards').name}...")
+        count = cards_repo.import_cards(
+            conn, mgr.iter_records("oracle_cards"), (meta or {}).get("updated_at")
+        )
+    finally:
+        conn.close()
+    print(f"Imported {count:,} cards into {db_path or settings.db_path}")
+    return 0
+
+
+def cards_status(db_path=None) -> None:
+    conn = db.connect(db_path or settings.db_path)
+    try:
+        db.init_db(conn)
+        st = cards_repo.status(conn)
+    finally:
+        conn.close()
+    if not st["count"]:
+        print("The local card database is empty. Run: uv run rhysticdb cards import")
+        return
+    print(f"{st['count']:,} cards, Scryfall data from {st['source_updated_at'] or '?'}")
+    print(f"imported {_age(st['imported_at'])} ago ({st['imported_at']})")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -156,9 +197,18 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--all", action="store_true", help="delete every downloaded bulk type")
     cl.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
 
+    cards_p = sub.add_parser("cards", help="local card database")
+    cards_sub = cards_p.add_subparsers(dest="action", required=True)
+    cards_sub.add_parser("import", help="load downloaded oracle_cards into the database")
+    cards_sub.add_parser("status", help="show what the local card database contains")
+
     args = parser.parse_args(argv)
     try:
-        if args.action == "list":
+        if args.command == "cards":
+            if args.action == "import":
+                return cards_import()
+            cards_status()
+        elif args.action == "list":
             asyncio.run(_bulk_list())
         elif args.action == "download":
             asyncio.run(_bulk_download(args.type, args.force))

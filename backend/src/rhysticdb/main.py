@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from rhysticdb import __version__
+from rhysticdb import __version__, db
+from rhysticdb.api import collections
 from rhysticdb.api.routes import router
-from rhysticdb.config import REPO_ROOT
+from rhysticdb.config import REPO_ROOT, settings
 from rhysticdb.scryfall import ScryfallClient
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -15,6 +16,10 @@ FRONTEND_DIR = REPO_ROOT / "frontend"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.db_path = settings.db_path
+    conn = db.connect(app.state.db_path)
+    db.init_db(conn)
+    conn.close()
     app.state.scryfall = ScryfallClient()
     yield
     await app.state.scryfall.aclose()
@@ -22,6 +27,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="RhysticDB", version=__version__, lifespan=lifespan)
 app.include_router(router)
+app.include_router(collections.router)
 
 # Serve the static demo page at "/". Mounted last so /api routes win.
 if FRONTEND_DIR.is_dir():

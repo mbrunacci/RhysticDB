@@ -34,8 +34,33 @@ uv sync                                         # creates .venv and installs dep
 uv run uvicorn rhysticdb.main:app --reload      # starts the dev server
 ```
 
-Then open <http://127.0.0.1:8000> for the demo page, or <http://127.0.0.1:8000/docs>
+Then open <http://127.0.0.1:8000> for the app, or <http://127.0.0.1:8000/docs>
 for the auto-generated API docs.
+
+**First time only:** decks and cubes need the local card database. In `backend/`:
+
+```bash
+uv run rhysticdb bulk download oracle_cards   # ~25 MB from Scryfall
+uv run rhysticdb cards import                 # loads it into data/rhysticdb.sqlite
+```
+
+Re-run both now and then (weekly, or after a set release) to pick up new cards.
+
+## What the app does so far
+
+- **Search** cards with [Scryfall syntax](https://scryfall.com/docs/syntax). When a deck is being built,
+  results can be limited to cards legal in its format, and each result has **+ Main / + Side** buttons.
+- **Deck and cube libraries**: create (optionally from a pasted list), open, delete.
+- **Formats**: give a deck or cube a format (Modern, Pauper, Legacy, ...) and illegal cards are refused
+  when adding or importing. Changing the format later keeps the cards but flags the illegal ones.
+- **Validation**: copy limits across main + sideboard (basic lands, Relentless Rats and Seven Dwarves
+  handled), restricted cards, 60-card minimum, 15-card sideboard; singleton warnings for cubes.
+- **Paste lists** from MTGO, MTG Arena, Moxfield or plain `4 Lightning Bolt` lines. Unknown names get
+  "did you mean" suggestions. **Export** gives a plain list back.
+- **Viewer/editor**: list view (grouped by card type for decks, by color for cubes) or image view;
+  change quantities, move between main/side/maybe, remove, add by name.
+- **Under construction**: any number of decks/cubes can be marked under construction; one is the
+  _active_ one (picker in the header) that search adds to.
 
 Download Scryfall's card database (bulk data) into `data/scryfall/`:
 
@@ -44,6 +69,8 @@ uv run rhysticdb bulk list                    # what's available and whether our
 uv run rhysticdb bulk download oracle_cards   # only downloads if Scryfall has a newer file
 uv run rhysticdb bulk status                  # offline: what you have locally and how old it is
 uv run rhysticdb bulk clean oracle_cards      # delete one type (asks first; --all for everything, -y to skip the question)
+uv run rhysticdb cards import                 # (re)build the local card database from oracle_cards
+uv run rhysticdb cards status
 ```
 
 `oracle_cards` (one entry per unique card, about 25 MB compressed) is what we need for gameplay analysis.
@@ -70,15 +97,18 @@ RhysticDB/
 │   ├── src/rhysticdb/
 │   │   ├── main.py          App entrypoint, also serves frontend/
 │   │   ├── config.py        Settings (env vars prefixed RHYSTICDB_)
-│   │   ├── api/routes.py    HTTP endpoints under /api
-│   │   ├── cli.py           `rhysticdb` command (bulk data downloads)
+│   │   ├── cli.py           `rhysticdb` command (bulk data, card import)
+│   │   ├── db.py            SQLite schema and connection
+│   │   ├── cards/repo.py    Local card database: import, name lookup, autocomplete
+│   │   ├── decks/           Decks and cubes: list parser, format rules, service
+│   │   ├── api/             HTTP routes (collections.py: decks/cubes, routes.py: Scryfall search)
 │   │   └── scryfall/
 │   │       ├── client.py    Polite Scryfall API client (headers, cache, 429 handling)
 │   │       ├── ratelimit.py Rate limits, 429 cooldown, cache
 │   │       └── bulk.py      Bulk data download / refresh / load
 │   └── tests/
-├── frontend/                Static demo page (index.html, app.js, style.css)
-├── data/                    Local data: bulk dumps, databases (git-ignored)
+├── frontend/                Static app, no build step (index.html, style.css, js/ modules)
+├── data/                    Local data: bulk dumps, rhysticdb.sqlite (git-ignored)
 ├── notebooks/               Jupyter notebooks for exploration
 └── docs/PLAN.md             Roadmap and architecture notes
 ```

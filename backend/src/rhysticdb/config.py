@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 86400
     # Where bulk downloads and local databases live (git-ignored).
     data_dir: Path = REPO_ROOT / "data"
+    # Local SQLite database (decks, cubes, local card copy). Git-ignored.
+    db_path: Path = REPO_ROOT / "data" / "rhysticdb.sqlite"
 
 
 settings = Settings()
