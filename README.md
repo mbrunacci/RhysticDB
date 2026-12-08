@@ -14,12 +14,12 @@ See [docs/PLAN.md](docs/PLAN.md) for the rough roadmap and architecture.
 
 ## Tech stack (for now)
 
-| Part      | Choice                         | Why                                               |
-|-----------|--------------------------------|---------------------------------------------------|
-| Backend   | Python 3.10+, FastAPI, httpx   | Easy to learn, great for data analysis            |
-| Packaging | [uv](https://docs.astral.sh/uv/) | Fast, one tool for venv + deps                  |
-| Frontend  | Plain HTML/CSS/JS              | No build step while we figure out what we build   |
-| Card data | [Scryfall API](https://scryfall.com/docs/api) + bulk data | Free, complete, well documented |
+| Part      | Choice                                                    | Why                                             |
+| --------- | --------------------------------------------------------- | ----------------------------------------------- |
+| Backend   | Python 3.10+, FastAPI, httpx                              | Easy to learn, great for data analysis          |
+| Packaging | [uv](https://docs.astral.sh/uv/)                          | Fast, one tool for venv + deps                  |
+| Frontend  | Plain HTML/CSS/JS                                         | No build step while we figure out what we build |
+| Card data | [Scryfall API](https://scryfall.com/docs/api) + bulk data | Free, complete, well documented                 |
 
 Everything here is easy to swap later (for example a React/Svelte frontend, or SQLite/DuckDB/Postgres for storage).
 
@@ -36,6 +36,23 @@ uv run uvicorn rhysticdb.main:app --reload      # starts the dev server
 
 Then open <http://127.0.0.1:8000> for the demo page, or <http://127.0.0.1:8000/docs>
 for the auto-generated API docs.
+
+Download Scryfall's card database (bulk data) into `data/scryfall/`:
+
+```bash
+uv run rhysticdb bulk list                    # what's available and whether our copy is current
+uv run rhysticdb bulk download oracle_cards   # only downloads if Scryfall has a newer file
+uv run rhysticdb bulk status                  # offline: what you have locally and how old it is
+uv run rhysticdb bulk clean oracle_cards      # delete one type (asks first; --all for everything, -y to skip the question)
+```
+
+`oracle_cards` (one entry per unique card, about 25 MB compressed) is what we need for gameplay analysis.
+Scryfall now serves bulk files as gzip-compressed JSON Lines; we keep them compressed in
+`data/scryfall/oracle_cards.jsonl.gz`. In Python, `BulkDataManager(client).load("oracle_cards")`
+gives you a list of card dicts (or `iter_records(...)` to stream them). DuckDB can query the file
+directly: `SELECT name, type_line FROM read_json('data/scryfall/oracle_cards.jsonl.gz')`.
+
+`oracle_tags` (community gameplay tags like "card draw" or "sacrifice outlet") is also worth a look for synergy work.
 
 Run tests and lint:
 
@@ -54,7 +71,11 @@ RhysticDB/
 │   │   ├── main.py          App entrypoint, also serves frontend/
 │   │   ├── config.py        Settings (env vars prefixed RHYSTICDB_)
 │   │   ├── api/routes.py    HTTP endpoints under /api
-│   │   └── scryfall/        Polite Scryfall client (headers, rate limits, cache)
+│   │   ├── cli.py           `rhysticdb` command (bulk data downloads)
+│   │   └── scryfall/
+│   │       ├── client.py    Polite Scryfall API client (headers, cache, 429 handling)
+│   │       ├── ratelimit.py Rate limits, 429 cooldown, cache
+│   │       └── bulk.py      Bulk data download / refresh / load
 │   └── tests/
 ├── frontend/                Static demo page (index.html, app.js, style.css)
 ├── data/                    Local data: bulk dumps, databases (git-ignored)
@@ -70,7 +91,9 @@ We depend on Scryfall's generosity, so please follow their rules
 - Every request must send our own `User-Agent` (`RhysticDB/<version>`) and an `Accept` header.
   The client in `backend/src/rhysticdb/scryfall/client.py` does this for you; use it rather than calling the API directly.
 - Rate limits: 2 req/s for `/cards/search`, `/cards/named`, `/cards/random`, `/cards/collection`;
-  10 req/s for everything else. Never ignore a `429`.
+  10 req/s for everything else. Never ignore a `429`. Our client enforces all of this: after a 429 it
+  stops contacting Scryfall for 30s (doubling on repeated 429s, up to 10 min). The web server fails
+  fast with a 503 during the cooldown; scripts (`wait_on_rate_limit=True`) sleep through it and retry once.
 - Cache responses for at least 24 hours. For anything bulk (whole card pool, many lookups,
   analysis), download the daily **bulk data** files instead of calling the API in a loop.
 - Do not just republish or proxy Scryfall data; our project has to add its own value.
@@ -81,7 +104,7 @@ RhysticDB is unofficial Fan Content permitted under the
 [Wizards of the Coast Fan Content Policy](https://company.wizards.com/fancontentpolicy).
 Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast.
 
-## Contributing (among us friends)
+## Contributing
 
 - Branch off `main`, open a pull request, get one other person to look at it.
 - Keep `uv run pytest` and `uv run ruff check .` green.

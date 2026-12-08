@@ -1,16 +1,16 @@
 """FastAPI entrypoint. Run with:  uv run uvicorn rhysticdb.main:app --reload"""
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from rhysticdb import __version__
 from rhysticdb.api.routes import router
+from rhysticdb.config import REPO_ROOT
 from rhysticdb.scryfall import ScryfallClient
 
-FRONTEND_DIR = Path(__file__).resolve().parents[3] / "frontend"
+FRONTEND_DIR = REPO_ROOT / "frontend"
 
 
 @asynccontextmanager

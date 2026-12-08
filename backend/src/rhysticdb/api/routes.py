@@ -8,7 +8,7 @@ analysis (synergy scores, combos, etc.) layered on top.
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from rhysticdb.scryfall import ScryfallClient, ScryfallError
+from rhysticdb.scryfall import ScryfallClient, ScryfallError, ScryfallRateLimited
 
 router = APIRouter(prefix="/api")
 
@@ -45,6 +45,13 @@ def _summarize(card: dict) -> dict:
 async def _call(coro):
     try:
         return await coro
+    except ScryfallRateLimited as e:
+        # Tell the browser to back off too; we are not contacting Scryfall meanwhile.
+        raise HTTPException(
+            status_code=503,
+            detail="Scryfall rate limit hit, please wait a bit and try again.",
+            headers={"Retry-After": str(int(e.retry_after) + 1)},
+        ) from e
     except ScryfallError as e:
         status = e.status if e.status < 500 else 502
         raise HTTPException(status_code=status, detail=e.details) from e

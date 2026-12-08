@@ -42,6 +42,8 @@ backend/src/rhysticdb/
 - Repo, README, gitignore, FastAPI app, polite Scryfall client, demo page.
 
 ### Phase 1: Local card database
+- [x] Rate limiting + 429 cooldown in the Scryfall client.
+- [x] Bulk data downloader: `uv run rhysticdb bulk download oracle_cards`.
 - Download Scryfall `oracle_cards` bulk file (one entry per unique card) into `data/`.
   Refresh weekly or after set releases (prices are not needed for now).
 - Load into SQLite or DuckDB (DuckDB reads JSON directly and is great for analysis).
