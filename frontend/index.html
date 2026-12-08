@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RhysticDB (dev)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>RhysticDB</h1>
+    <p class="sub">Dev playground: look up a card via the backend</p>
+  </header>
+
+  <main>
+    <form id="lookup">
+      <input id="name" list="suggestions" placeholder="Card name, e.g. Rhystic Study" autocomplete="off" />
+      <datalist id="suggestions"></datalist>
+      <button type="submit">Look up</button>
+      <button type="button" id="random">Random card</button>
+    </form>
+
+    <form id="search">
+      <input id="query" placeholder="Scryfall query, e.g. o:&quot;draw a card&quot; f:modern t:enchantment" />
+      <button type="submit">Search</button>
+    </form>
+
+    <p id="status"></p>
+    <section id="card"></section>
+    <section id="results"></section>
+  </main>
+
+  <footer>
+    Card data and images courtesy of <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>.
+    Magic: The Gathering is a trademark of Wizards of the Coast. Unofficial Fan Content permitted under the
+    <a href="https://company.wizards.com/fancontentpolicy" target="_blank" rel="noopener">Fan Content Policy</a>.
+    Not approved or endorsed by Wizards or Scryfall.
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

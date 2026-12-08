@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Node (in case we add a JS frontend later)
+node_modules/
+.next/
+.vite/
+
+# Local data: Scryfall bulk dumps, databases, caches (large, regenerable)
+data/*
+!data/.gitkeep
+*.sqlite
+*.sqlite3
+*.db
+*.duckdb
+*.parquet
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

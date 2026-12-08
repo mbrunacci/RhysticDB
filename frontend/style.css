@@ -1,0 +1,21 @@
+:root { --bg: #14161a; --panel: #1e2127; --text: #e6e6e6; --muted: #9aa0a6; --accent: #4f8cff; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+header, main, footer { max-width: 960px; margin: 0 auto; padding: 1rem; }
+h1 { margin: 0; }
+.sub, footer, #status { color: var(--muted); }
+footer { font-size: 0.8rem; margin-top: 2rem; }
+a { color: var(--accent); }
+form { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+input { flex: 1; padding: 0.6rem; border-radius: 6px; border: 1px solid #333; background: var(--panel); color: var(--text); }
+button { padding: 0.6rem 1rem; border-radius: 6px; border: 0; background: var(--accent); color: white; cursor: pointer; }
+.card { display: flex; gap: 1.25rem; background: var(--panel); padding: 1rem; border-radius: 10px; }
+/* Show the full card image unaltered (Scryfall image guidelines). */
+.card img { width: 244px; height: auto; border-radius: 10px; flex-shrink: 0; }
+.card pre { white-space: pre-wrap; font-family: inherit; }
+.legal { display: flex; flex-wrap: wrap; gap: 0.3rem; font-size: 0.75rem; }
+.legal span { padding: 0.15rem 0.4rem; border-radius: 4px; background: #2a2e36; }
+.legal span.legal-yes { background: #1f4d2e; }
+#results { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+#results img { width: 100%; height: auto; border-radius: 8px; cursor: pointer; }
+@media (max-width: 600px) { .card { flex-direction: column; } }
