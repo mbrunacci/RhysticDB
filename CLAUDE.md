@@ -19,7 +19,8 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes`.
   Re-run `archetypes --format X` after importing new data (deck ids change on re-import).
 - Notebook: edit `notebooks/build_metagame.py`, then `uv run python ../notebooks/build_metagame.py`
-  writes `notebooks/metagame.ipynb` (committed without outputs). Run it with
+  writes `notebooks/metagame.ipynb` (committed without outputs: the nbstripout git filter in
+  `.gitattributes` strips them; each clone runs `uv run nbstripout --install` once). Run it with
   `uv run jupyter lab ../notebooks/metagame.ipynb`, or execute into the git-ignored
   `notebooks/output/` with `uv run jupyter nbconvert --to notebook --execute
   ../notebooks/metagame.ipynb --output-dir ../notebooks/output`.

@@ -31,6 +31,7 @@ Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/i
 git clone https://github.com/mbrunacci/RhysticDB.git
 cd RhysticDB/backend
 uv sync                                         # creates .venv and installs deps
+uv run nbstripout --install                     # once per clone: strips notebook outputs on commit
 uv run uvicorn rhysticdb.main:app --reload      # starts the dev server
 ```
 
