@@ -14,6 +14,8 @@ build/
 
 # Jupyter
 .ipynb_checkpoints/
+# Executed notebooks hold numbers from the archive (local analysis only, never republish)
+notebooks/output/
 
 # Node (in case we add a JS frontend later)
 node_modules/

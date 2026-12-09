@@ -17,6 +17,11 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate`.
+- Notebook: edit `notebooks/build_metagame.py`, then `uv run python ../notebooks/build_metagame.py`
+  writes `notebooks/metagame.ipynb` (committed without outputs). Run it with
+  `uv run jupyter lab ../notebooks/metagame.ipynb`, or execute into the git-ignored
+  `notebooks/output/` with `uv run jupyter nbconvert --to notebook --execute
+  ../notebooks/metagame.ipynb --output-dir ../notebooks/output`.
 - Secrets: `backend/.env` holds `RHYSTICDB_TOPDECK_API_KEY` (git-ignored). Never print or commit it.
 
 ## Code map
@@ -52,10 +57,12 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   cEDH (EDH: ~1/3 of players share lists). No archetype labels anywhere.
 
 ## Current task
-None in progress. TopDeck stays a small supplement to the archive for 60-card formats.
+None in progress. Plan step 1 (metagame notebook) is done; next is step 2 (archetypes). The
+notebook's Louvain communities on the synergy network already find ~7 modern groups and are a
+possible starting point.
 
 ## Agreed plan after that (in order)
-1. Notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
+1. Done: notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
    popularity, synergy network, hide-cards results (84% recall@10 vs 21% popularity on modern),
    suggestions for an example deck. Add jupyter/plotting deps to the dev group.
 2. Archetypes: cluster decks automatically (no labels exist), usable in the app too.
