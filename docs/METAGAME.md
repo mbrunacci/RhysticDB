@@ -86,9 +86,30 @@ No source labels decks with archetypes, so `analysis/archetypes.py` finds them:
 4. Unlabelled decks join their nearest archetype when they are similar enough (cosine 0.5, or
    as similar as the archetype's own least typical decks). The rest stay "other" (5 to 8%).
 
-Names are the archetype's colours plus its two most typical spells, for example
-"Izzet: Arclight Phoenix, Opt". They come from the data only, so colourless decks such as Tron
-take the colour of their few coloured spells. Archetype ids change on every rebuild.
+Names are "{colours} {most typical spell} {playstyle}", for example "Selesnya Aven
+Interrupter Midrange" (a second spell is added when two archetypes would share a name). They
+come from the data only, so colourless decks such as Tron take the colour of their few
+coloured spells. Archetype ids change on every rebuild; `archetypes --relabel` recomputes only
+playstyles and names (seconds, ids kept).
+
+### Playstyles
+
+`analysis/playstyle.py`. No source labels decks Aggro or Control, so this is a rule of thumb.
+Each archetype's averages per 60 cards (creatures, cheap spells, mana value, interaction, card
+draw, ramp, burn, combo enablers, all from Scryfall Tagger tags tracked by id) are compared
+with the format's other archetypes as z-scores:
+- **Aggro**: creatures + cheap spells, low mana value; **Control**: interaction + card draw,
+  few creatures; a score of 1.5 is needed, otherwise **Midrange**.
+- **Ramp**: lots of ramp (mana dorks count half) and either a higher mana value or a very
+  high ramp count.
+- **Combo**: many combo enablers (rituals, cost reducers, reanimation, cascade, storm, free
+  spells, alternate win conditions).
+
+It gets most big archetypes right (Boros Energy Aggro, Psychic Frog Control, Breach Combo,
+Tron Ramp, Living End Combo, Phoenix Combo, Azorius Control), but combo decks whose engine
+isn't one of those enablers come out as Control or Midrange (Belcher, Neoform, Footfalls), and
+Amulet Titan comes out Midrange. Fixing those needs combo data (Commander Spellbook). The
+Suggestions tab also shows the user's own deck's playstyle, judged the same way.
 
 In the app, the Suggestions tab shows the three closest archetypes (similarity 0 to 100%, and
 "fits" when the deck is as similar as the archetype's own decks), plus the cards most decks of
@@ -148,13 +169,33 @@ Top to bottom:
   connected to the rest of the deck first (lowest average NPMI), with -1 / Remove buttons;
   for Increase suggested cards of that kind by fit, topped up from the similar lists. Five
   shown, the rest behind "Show more".
+- **Mana base** (`analysis/mana.py`):
+  - *Lands*: a line fitted on the format's tournament lists, per 60 cards: lands = a + b x
+    average mana value + c x cheap card draw and ramp (mana value 2 or less). On pioneer it
+    came out as 20.3 + 1.86 MV - 0.25 helpers, close to Frank Karsten's rule of thumb
+    (19.59 + 1.90 MV - 0.28 helpers). Reduce/Increase when 2 or more off, with lands to cut
+    (least connected first) or add.
+  - *Coloured sources*: per colour, the most demanding spell (pips and mana value) sets how
+    many lands of that colour are needed for a 90% chance to cast it on curve, on the play,
+    given you hit your land drops (Karsten's method, exact hypergeometric maths; his tables
+    also model mulligans, so they differ by a land at most). Only lands count; fetch lands for
+    the basic types they find. When short: lands to add that make that colour and only your
+    colours, and lands to cut (basics first).
+  Shown as a row of tiles (lands, then one per colour): icon, title with a green check or a
+  yellow up/down triangle, "you / target" in large type, then the explanation with the most
+  demanding card highlighted (click for details). Lands to add or cut appear under the row.
+- **Curve**: spells per mana value (1-drops, 2-drops...) are compared like tags and can appear
+  in the top 5.
 - **More cards that fit**: cards tournament decks play together with yours (co-occurrence only,
   no tags), with the cards of yours that pull each in; a chip marks a card that also fills an
   Increase gap.
 - All measurements, in a collapsed table.
 
-The tab keeps its result per deck and only recalculates when the main deck or the format
-changes. A deck with no format, or a format without data, can be compared with any imported
+Suggested cards show as images; the page's Show list / Show images button switches the
+Suggestions tab between images and a list. The tab keeps its result per deck. After adding or
+cutting a card from the tab itself, the result stays on screen (with current copy counts) and a
+floating "Recalculate suggestions" button appears; switching tabs and back also recalculates
+when the deck changed. A deck with no format, or a format without data, can be compared with any imported
 format.
 
 ## What gets stored
@@ -192,6 +233,8 @@ import reports many decks without lists, look at one raw response and adjust
 | `analysis/evaluate.py` | the hide-cards test |
 | `analysis/archetypes.py` | clustering into archetypes, naming, placing a deck among them |
 | `analysis/winrates.py` | archetype, matchup and card win rates (Bradley-Terry, shrinkage) |
+| `analysis/playstyle.py` | Aggro / Midrange / Control / Ramp / Combo from deck numbers |
+| `analysis/mana.py` | land count formula and coloured sources (Karsten's method) |
 | `analysis/model.py` | per-format model built once and cached; `analyse()` for the API |
 | `api/analysis.py` | suggestions, archetypes, win rates, `/api/meta/status`, start-up warm-up |
 | `frontend/js/views/suggestions.js` | the Suggestions tab |

@@ -13,7 +13,7 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (128 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (144 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes|winrates`.
@@ -40,9 +40,12 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   archetypes (HDBSCAN variants merged into archetypes; `ArchetypeModel.match` places any deck),
   winrates (Swiss only; Bradley-Terry archetype strength, shrunk matchups, month-adjusted card
   effects within an archetype). `FormatModel.gap_actions` turns the 5 biggest gaps into
-  Reduce/Increase items with cards.
+  Reduce/Increase items with cards (curve rows included), playstyle (rule-based z-scores vs the
+  format's archetypes), mana (fitted land-count line, Karsten-style coloured sources).
 - `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search).
 - `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions), search.
+- `frontend/icons/` mana symbols (W U B R G C), a Land icon and WUBRG.svg, served at `/icons/`;
+  used by the Suggestions tab's Mana base tiles and to draw mana costs.
 
 ## Rules we follow
 - Scryfall: own User-Agent + Accept headers, rate limits (2/s search-type endpoints, 10/s
@@ -65,12 +68,15 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   cEDH (EDH: ~1/3 of players share lists). No archetype labels anywhere.
 
 - Archetypes built 2026-12-09: modern 39 (7.8% of lists fit none), pioneer 46 (5.1%). Names are
-  colours + two most typical spells; colourless decks (Tron) get their few coloured spells' colour.
+  "{colours} {most typical spell} {playstyle}"; colourless decks (Tron) get their few coloured
+  spells' colour. `archetypes --relabel` renames without re-clustering. Cards have
+  `produced_mana` since schema v4 (re-run `cards import` on an older database).
   Tables: meta_archetype_models, meta_archetypes, meta_deck_archetypes.
 
 ## Current task
-None in progress. Steps 1 to 3 are done (win rates 2026-12-09, plus the Suggestions tab rework:
-deck analysis, top 5 Reduce/Increase gaps with cards, cached per deck contents). Next is step 4.
+None in progress. Steps 1 to 3 are done (win rates 2026-12-09), plus the Suggestions tab rework
+(deck analysis with playstyle, top 5 Reduce/Increase gaps incl. curve, mana base with land count
+and colour sources, image view, results held after edits until "Recalculate"). Next is step 4.
 
 ## Agreed plan after that (in order)
 1. Done: notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card

@@ -108,9 +108,25 @@ def test_upgrade_from_v2_database(tmp_path):
     old.execute("INSERT INTO tags (id, label) VALUES ('x', 'ramp')")
     old.commit()
     db.init_db(old)
-    assert old.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert old.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert dict(old.execute("SELECT label, hidden FROM tags").fetchall()) == {"cycle": 1, "ramp": 0}
     old.execute("INSERT INTO card_tags (oracle_id, tag_id, annotation) VALUES ('a', 'x', 'note')")
+    old.close()
+
+
+def test_upgrade_from_v3_adds_produced_mana(tmp_path):
+    old = db.connect(tmp_path / "v3.sqlite")
+    old.executescript("""
+        CREATE TABLE cards (oracle_id TEXT PRIMARY KEY, name TEXT NOT NULL, layout TEXT,
+            mana_cost TEXT, cmc REAL, type_line TEXT, oracle_text TEXT, colors TEXT,
+            color_identity TEXT, keywords TEXT, legalities TEXT, image_normal TEXT,
+            image_small TEXT, scryfall_uri TEXT, artist TEXT, set_name TEXT, rarity TEXT);
+        PRAGMA user_version = 3;
+    """)
+    db.init_db(old)
+    cols = [r[1] for r in old.execute("PRAGMA table_info(cards)")]
+    assert cols[-1] == "produced_mana"  # last, so positional inserts line up
+    assert old.execute("PRAGMA user_version").fetchone()[0] == 4
     old.close()
 
 

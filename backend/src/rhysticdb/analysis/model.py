@@ -13,12 +13,14 @@ import time
 from dataclasses import dataclass
 from functools import partial
 
+from rhysticdb.analysis import mana, playstyle
 from rhysticdb.analysis.archetypes import ArchetypeModel
 from rhysticdb.analysis.benchmark import ProfileIndex, gap_report
 from rhysticdb.analysis.cooccurrence import CoOccurrence
-from rhysticdb.analysis.features import CardFeatures, Deck
+from rhysticdb.analysis.features import CardFeatures, Deck, profile
 from rhysticdb.analysis.winrates import WinRates, load_matches
 from rhysticdb.decks.formats import legality
+from rhysticdb.decks.stats import CURVE_BUCKETS
 from rhysticdb.meta.importer import load_decks
 
 
@@ -33,6 +35,7 @@ class FormatModel:
     data_key: tuple
     archetypes: ArchetypeModel | None = None
     winrates: WinRates | None = None
+    land_model: mana.LandModel | None = None
 
     @classmethod
     def build(cls, conn: sqlite3.Connection, fmt: str) -> FormatModel:
@@ -46,8 +49,9 @@ class FormatModel:
         if archetypes:  # names of the cards that describe each archetype
             feats.add(conn, {s["oracle_id"] for a in archetypes.archetypes for s in a.signature})
         winrates = WinRates.build(load_matches(conn, fmt)) if archetypes else None
+        land_model = mana.LandModel.fit([decks[ids[0]] for ids, *_ in index.lists], feats)
         return cls(fmt, decks, feats, cooc, index, time.monotonic() - start, key, archetypes,
-                   winrates)  # fmt: skip
+                   winrates, land_model)  # fmt: skip
 
     def analyse(self, conn: sqlite3.Connection, deck: Deck, top: int = 20) -> dict:
         """Synergy, suggested cards and the comparison with similar decks."""
@@ -101,6 +105,8 @@ class FormatModel:
             "comparison": comparison,
             "gaps": gaps,
             "archetypes": self.closest_archetypes(deck),
+            "playstyle": self.playstyle(deck),
+            "mana": self.mana_report(deck, comparison, candidates, allowed),
         }
 
     def _matches(self, key: str, tag_ids: list[str], oid: str) -> bool:
@@ -109,6 +115,11 @@ class FormatModel:
             return self.feats.is_land(oid)
         if key == "mv":
             return not self.feats.is_land(oid)
+        if key.startswith("curve:"):
+            if self.feats.is_land(oid):
+                return False
+            cmc = (self.feats.info.get(oid) or {}).get("cmc") or 0
+            return min(int(cmc), len(CURVE_BUCKETS) - 1) == int(key[6:])
         return bool(self.feats.tags.get(oid, set()) & set(tag_ids))
 
     def _card(self, oid: str, **extra) -> dict:
@@ -178,6 +189,112 @@ class FormatModel:
         ranked = sorted(counts, key=lambda c: (-counts[c], self.feats.name(c)))
         return [self._card(c, fit=None, similar_lists=counts[c], because=[]) for c in ranked]
 
+    # Mana base ---------------------------------------------------------------------------
+
+    def mana_report(self, deck: Deck, comparison: dict, candidates: list, allowed) -> dict:
+        """Land count (fitted formula and similar decks) and coloured sources per colour
+        (Karsten's method, see analysis/mana.py), each with cards to add or cut."""
+        size = sum(deck.values())
+        lands = sum(q for c, q in deck.items() if self.feats.is_land(c))
+        needs, sources = mana.color_needs(deck, self.feats)
+        colors = [n.color for n in needs]
+        basics = {c for c in deck if self.feats.is_basic_land(c)}
+        basic_colors = {col for c in basics for col in self._makes(c, set())}
+        others = [c for c in deck if not self.feats.is_basic_land(c)]
+
+        p = profile(deck, self.feats)
+        helpers = mana.cheap_helpers(deck, self.feats)
+        recommended = None
+        if self.land_model and size:
+            per60 = self.land_model.predict(p.average_mv, helpers * 60 / size)
+            recommended = round(per60 * size / 60)
+        similar = comparison.get("lands")
+        typical = round(similar["typical"] * size / 60) if similar and size else None
+        land_dir = None
+        if recommended is not None and abs(lands - recommended) >= 2:
+            land_dir = "reduce" if lands > recommended else "increase"
+        if land_dir == "reduce":
+            land_cards = self._own(deck, [c for c in deck if self.feats.is_land(c)], others)
+        elif land_dir == "increase":
+            short = min(needs, key=lambda n: n.sources / (n.needed or 99), default=None)
+            land_cards = self._land_picks(deck, candidates, allowed, colors, basic_colors,
+                                          short.color if short else None)  # fmt: skip
+        else:
+            land_cards = []
+
+        out_colors = []
+        for n in needs:
+            short = n.needed is None or n.sources < n.needed
+            item = {
+                "color": n.color, "name": mana.COLOR_WORDS[n.color], "sources": n.sources,
+                "needed": n.needed, "pips": n.pips, "turn": n.turn, "chance": n.chance,
+                "card": self._card(n.card), "cost": (self.feats.info.get(n.card) or {}).get(
+                    "mana_cost", ""), "short": short, "add": [], "cut": [],
+            }  # fmt: skip
+            if short:
+                item["add"] = self._land_picks(deck, candidates, allowed, colors, basic_colors,
+                                               n.color)  # fmt: skip
+                cut = [c for c in deck if self.feats.is_land(c)
+                       and n.color not in self._makes(c, basic_colors)]  # fmt: skip
+                item["cut"] = self._own(deck, cut, others, basics_first=True)
+            out_colors.append(item)
+        return {
+            "size": size,
+            "lands": {
+                "you": lands, "recommended": recommended, "typical": typical,
+                "direction": land_dir, "cards": land_cards,
+                "average_mv": round(p.average_mv, 2), "helpers": helpers,
+                "formula": self.land_model.as_dict() if self.land_model else None,
+            },
+            "colors": out_colors,
+            "sources": {c: v for c, v in sources.items() if v or c in colors},
+        }  # fmt: skip
+
+    def _makes(self, oid: str, basic_colors: set[str]) -> set[str]:
+        return mana.land_colors(self.feats.info.get(oid) or {}, basic_colors)
+
+    def _own(self, deck: Deck, oids: list[str], others: list[str], basics_first=False) -> list:
+        """The deck's own cards for cutting, least connected to the rest first."""
+        cards = [self._card(c, quantity=deck[c], fit=self._fit(c, others)) for c in oids]
+        if basics_first:  # a basic is the easiest land to swap
+            basic = {c for c in oids if self.feats.is_basic_land(c)}
+            cards.sort(key=lambda c: (c["oracle_id"] not in basic, c["fit"] or 0, c["name"]))
+        else:
+            cards.sort(key=lambda c: (c["fit"] is None, c["fit"] or 0, c["name"]))
+        return cards
+
+    def _land_picks(self, deck, candidates, allowed, colors, basic_colors, need, top=30):
+        """Lands to add: they make `need` (if given) and only the deck's colours. Lands
+        tournament decks play with yours come first (by fit), then other popular lands of
+        the format, then the basic land of that colour."""
+        deck_colors = set(colors)
+        ranked = [s.oracle_id for s in candidates]
+        ranked += [c for c, _ in self.cooc.count.most_common() if c not in set(ranked)]
+        out = []
+        for c in ranked:
+            if c in deck or not self.feats.is_land(c) or not allowed(c):
+                continue
+            makes = self._makes(c, basic_colors | deck_colors) - {"C"}
+            if not makes or (need and need not in makes) or not makes <= deck_colors:
+                continue
+            fit = next((round(s.score, 3) for s in candidates if s.oracle_id == c), None)
+            out.append(self._card(c, fit=fit, decks=self.cooc.count.get(c, 0),
+                                  makes="".join(x for x in mana.WUBRG if x in makes)))  # fmt: skip
+            if len(out) >= top - 1:
+                break
+        basic = self._basic(need) if need else None
+        if basic:
+            out.append(self._card(basic, fit=None, decks=None, makes=need))
+        return out
+
+    def _basic(self, color: str) -> str | None:
+        name = {v: k for k, v in mana.BASIC_TYPES.items()}[color]
+        found = (
+            c for c, info in self.feats.info.items()
+            if info.get("name") == name and self.feats.is_basic_land(c)
+        )  # fmt: skip
+        return next(found, None)
+
     def closest_archetypes(self, deck: Deck, top: int = 3) -> list[dict]:
         """The archetypes most like the deck, and which of their typical cards it plays."""
         if not self.archetypes:
@@ -188,6 +305,7 @@ class FormatModel:
                 {
                     "id": a.id,
                     "label": a.label,
+                    "playstyle": a.playstyle,
                     "colors": a.colors,
                     "similarity": sim,
                     "fits": sim >= a.min_similarity,
@@ -207,6 +325,14 @@ class FormatModel:
                 }
             )
         return out
+
+    def playstyle(self, deck: Deck) -> dict | None:
+        """The deck's own playstyle, judged against the format's archetypes."""
+        if not self.archetypes or not self.archetypes.style_scale:
+            return None
+        style, scores = playstyle.classify(playstyle.features(deck, self.feats),
+                                           self.archetypes.style_scale)  # fmt: skip
+        return {"style": style, "scores": scores}
 
     def label(self, archetype_id: int) -> str:
         by_id = {a.id: a.label for a in self.archetypes.archetypes} if self.archetypes else {}

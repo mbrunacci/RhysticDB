@@ -75,7 +75,8 @@ def test_gap_actions(mconn):
     assert [c["name"] for c in lands["cards"]] == ["Mountain"] and lands["cards"][0][
         "quantity"
     ] == 30
-    spot = next(g for g in gaps.values() if "spot removal" in [g["label"], *g["same_as"]])
-    assert spot["direction"] == "increase" and spot["cards"][0]["name"] == "Lightning Bolt"
+    # Lightning Bolt fills what's missing (a 1-drop, spot removal...)
+    spot = next(g for g in gaps.values() if g["direction"] == "increase")
+    assert spot["cards"][0]["name"] == "Lightning Bolt"
     bolt = next(s for s in result["suggestions"] if s["name"] == "Lightning Bolt")
     assert spot["label"] in bolt["fills"]

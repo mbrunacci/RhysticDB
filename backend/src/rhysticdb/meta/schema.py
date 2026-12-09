@@ -70,19 +70,21 @@ CREATE TABLE IF NOT EXISTS meta_archetype_models (
     built_at  TEXT NOT NULL,
     decks     INTEGER NOT NULL,          -- decklists clustered
     params    TEXT NOT NULL,             -- JSON: clustering settings
-    idf       TEXT NOT NULL              -- JSON {oracle_id: idf}, to place new decks
+    idf       TEXT NOT NULL,             -- JSON {oracle_id: idf}, to place new decks
+    style_scale TEXT                     -- JSON {feature: [mean, sd]} for playstyles
 );
 
 CREATE TABLE IF NOT EXISTS meta_archetypes (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     format         TEXT NOT NULL REFERENCES meta_archetype_models(format) ON DELETE CASCADE,
-    label          TEXT NOT NULL,        -- e.g. "Izzet: Arclight Phoenix, Treasure Cruise"
+    label          TEXT NOT NULL,        -- e.g. "Izzet Arclight Phoenix Combo"
     colors         TEXT NOT NULL,        -- e.g. "UR", "" for colourless
     decks          INTEGER NOT NULL,
     share          REAL NOT NULL,        -- of the format's clustered decklists
     min_similarity REAL NOT NULL,        -- low percentile of its members' similarity
     signature      TEXT NOT NULL,        -- JSON [{oracle_id, share, overall}], most typical first
-    centroid       TEXT NOT NULL         -- JSON {oracle_id: weight}, unit length
+    centroid       TEXT NOT NULL,        -- JSON {oracle_id: weight}, unit length
+    playstyle      TEXT NOT NULL DEFAULT ''  -- Aggro, Midrange, Control, Ramp or Combo
 );
 CREATE INDEX IF NOT EXISTS idx_meta_archetypes_format ON meta_archetypes(format);
 
@@ -95,6 +97,18 @@ CREATE INDEX IF NOT EXISTS idx_meta_deck_archetypes ON meta_deck_archetypes(arch
 """
 
 
+# Columns added after the first release: (table, column, definition). CREATE TABLE IF NOT
+# EXISTS leaves existing tables alone, so older databases get them here.
+ADDED_COLUMNS = [
+    ("meta_archetypes", "playstyle", "TEXT NOT NULL DEFAULT ''"),
+    ("meta_archetype_models", "style_scale", "TEXT"),  # JSON {feature: [mean, sd]}
+]
+
+
 def init_meta(conn: sqlite3.Connection) -> None:
     conn.executescript(META_SCHEMA)
+    for table, column, definition in ADDED_COLUMNS:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
     conn.commit()

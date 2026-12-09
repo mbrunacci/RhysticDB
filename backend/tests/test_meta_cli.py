@@ -90,7 +90,7 @@ def test_archetypes(filled_db, capsys):
     assert main(["archetypes", "--format", "legacy", "--min-cluster-size", "5"]) == 0
     out = capsys.readouterr().out
     assert "2 archetypes" in out and "0.0% left as other" in out
-    assert "Mono-Red: Lightning Bolt" in out
+    assert "Mono-Red Lightning Bolt" in out
     assert main(["archetypes", "--format", "modern"]) == 1  # no modern decks
     assert "No archetypes found" in capsys.readouterr().out
 

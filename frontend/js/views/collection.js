@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
 import { attachAutocomplete, esc, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
-import { renderSuggestions } from "./suggestions.js";
+import { releaseSuggestions, renderSuggestions, suggestionViewLabel, toggleSuggestionView } from "./suggestions.js";
 import { renderTags } from "./tags.js";
 
 const BOARD_LABELS = { main: "Main deck", side: "Sideboard", maybe: "Maybeboard" };
@@ -158,7 +158,7 @@ export async function renderCollection(root, id) {
         <label>Format <select id="format">${formatOptions(d.format)}</select></label>
         <label><input type="checkbox" id="uc" ${d.under_construction ? "checked" : ""} /> Under construction</label>
         <span class="spacer"></span>
-        <button id="toggle-view" class="secondary">${viewMode === "list" ? "Show images" : "Show list"}</button>
+        <button id="toggle-view" class="secondary">${tab === "suggest" ? suggestionViewLabel() : viewMode === "list" ? "Show images" : "Show list"}</button>
         <button id="toggle-paste" class="secondary">Paste list</button>
         <button id="export" class="secondary">Export</button>
         <button id="duplicate" class="secondary" title="Make a copy with all cards">Duplicate</button>
@@ -208,6 +208,11 @@ export async function renderCollection(root, id) {
     $("#uc").addEventListener("change", (e) => patchMeta({ under_construction: e.target.checked }));
     $("#make-active")?.addEventListener("click", () => call(api("/api/active", { method: "PUT", body: { collection_id: d.id } }), { metaChanged: true }));
     $("#toggle-view").addEventListener("click", () => {
+      if (tab === "suggest") {
+        toggleSuggestionView(); // the Suggestions tab has its own list / images setting
+        render();
+        return;
+      }
       viewMode = viewMode === "list" ? "visual" : "list";
       tab = "cards";
       render();
@@ -218,6 +223,7 @@ export async function renderCollection(root, id) {
     });
     root.querySelectorAll("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => {
+        if (b.dataset.tab !== tab) releaseSuggestions(d.id);
         tab = b.dataset.tab;
         render();
       }),

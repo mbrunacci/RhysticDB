@@ -55,8 +55,13 @@ def test_build_finds_both_archetypes(aconn):
     assert b.decks == 30 and b.share == 0.5
     assert {s["oracle_id"] for s in b.signature} >= {"bolt", "rats"}
     assert "mountain" not in b.centroid  # basic lands say nothing about the archetype
-    assert b.colors == "R" and b.label.startswith("Mono-Red: Lightning Bolt")
-    assert "Delver of Secrets" in next(a for a in result.archetypes if a is not b).label
+    assert b.colors == "R" and b.label.startswith("Mono-Red Lightning Bolt")
+    tempo = next(a for a in result.archetypes if a is not b)
+    assert tempo.label.startswith("Mono-Blue ")  # its most typical spell, then the style
+    from rhysticdb.analysis.playstyle import STYLES
+
+    assert all(a.playstyle in STYLES and a.label.endswith(a.playstyle) for a in result.archetypes)
+    assert result.style_scale["mv"][1] > 0
 
 
 def test_save_load_and_match(aconn):

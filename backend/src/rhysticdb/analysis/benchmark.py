@@ -11,6 +11,7 @@ import math
 import statistics
 
 from rhysticdb.analysis.features import CardFeatures, Deck, Profile, profile, vector
+from rhysticdb.decks.stats import CURVE_BUCKETS
 
 PER = 60  # counts are shown per 60 cards
 
@@ -72,9 +73,10 @@ def gap_report(
 ) -> dict:
     """The k most similar distinct lists, and where this deck differs most from them.
 
-    Rows cover lands, average mana value and every tag that at least `min_presence` of the
-    similar lists use, per 60 cards, sorted by how far the deck is outside their typical
-    range (the middle half). Tags with exactly the same numbers are merged into one row."""
+    Rows cover lands, average mana value, spells per mana value (the curve) and every tag
+    that at least `min_presence` of the similar lists use, per 60 cards, sorted by how far
+    the deck is outside their typical range (the middle half). Tags with exactly the same
+    numbers are merged into one row."""
     index = decks if isinstance(decks, ProfileIndex) else ProfileIndex(decks, feats)
     mine = profile(deck, feats)
     near = index.nearest(mine, k)
@@ -86,18 +88,25 @@ def gap_report(
         return round(count * PER / p.total, 1) if p.total else 0.0
 
     def row(key: str, label: str, you: float, values: list[float]) -> dict:
+        is_tag = not (key in ("lands", "mv") or key.startswith("curve:"))
         low, mid, high = (round(_quantile(values, q), 1) for q in (0.25, 0.5, 0.75))
         spread = max(high - low, 1.0)
         outside = 0.0 if low <= you <= high else min(abs(you - low), abs(you - high)) / spread
         return {"key": key, "label": label, "you": you, "typical": mid, "low": low,
                 "high": high, "outside": round(outside, 2), "same_as": [],
-                "tag_ids": [key] if key not in ("lands", "mv") else []}  # fmt: skip
+                "tag_ids": [key] if is_tag else []}  # fmt: skip
 
     rows = [
         row("lands", "Lands", per60(mine.lands, mine), [per60(p.lands, p) for p in profiles]),
         row("mv", "Average mana value", round(mine.average_mv, 2),
             [round(p.average_mv, 2) for p in profiles]),
     ]  # fmt: skip
+    for i, bucket in enumerate(CURVE_BUCKETS):
+        present = sum(1 for p in profiles if p.curve[i]) / len(profiles)
+        if present >= min_presence or mine.curve[i]:
+            name = "0-mana spells" if bucket == "0" else f"{bucket}-drops"
+            rows.append(row(f"curve:{i}", name, per60(mine.curve[i], mine),
+                            [per60(p.curve[i], p) for p in profiles]))  # fmt: skip
     tag_ids = {t for p in profiles for t in p.tag_counts}
     for t in sorted(tag_ids, key=lambda t: feats.tag_labels.get(t, t)):
         if sum(1 for p in profiles if p.tag_counts.get(t)) / len(profiles) < min_presence:
@@ -109,8 +118,11 @@ def gap_report(
     merged: dict[tuple, dict] = {}
     for r in rows:
         key = (r["you"], r["typical"], r["low"], r["high"])
-        if r["label"] in ("Lands", "Average mana value") or key not in merged:
-            merged[key if r["label"] not in ("Lands", "Average mana value") else r["label"]] = r
+        if not r["tag_ids"]:  # lands, mana value and curve rows are never merged
+            merged[r["key"]] = r
+            continue
+        if key not in merged:
+            merged[key] = r
             continue
         keep = merged[key]
         if len(r["label"]) < len(keep["label"]):
@@ -128,6 +140,7 @@ def gap_report(
             for ids, _, s in near
         ],  # fmt: skip
         "rows": rows[:top],
+        "lands": next(r for r in rows if r["key"] == "lands"),  # always, for the mana report
         "median_similarity": round(statistics.median(s for _, _, s in near), 3),
         "per": PER,
     }

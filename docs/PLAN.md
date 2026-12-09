@@ -90,8 +90,8 @@ Next (whiteboard step 4 onwards):
   (functional "cards like this" from oracle tags and text), blended with co-occurrence.
 - Embeddings (item2vec on decklists + tag features) and a hybrid scorer, judged by the hide-cards test.
 - Done: win rates (archetypes, matchups, cards within an archetype), see docs/METAGAME.md.
-- Suggestions from mana curve and colour requirements (curve gaps per mana value; colour
-  pips vs mana sources).
+- Done: curve gaps, land count and colour source suggestions; playstyles in archetype names.
+- Combo detection from combo data (Commander Spellbook) to fix the playstyles it misses.
 
 - **Synergy / "EDHREC for 60"**: co-occurrence statistics per format. For card A, rank cards B by
   lift = P(B | A) / P(B), filtered to a minimum number of decks. Same idea per archetype.

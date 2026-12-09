@@ -17,7 +17,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS cards (
     scryfall_uri   TEXT,
     artist         TEXT,
     set_name       TEXT,
-    rarity         TEXT
+    rarity         TEXT,
+    produced_mana  TEXT    -- JSON list of colours the card can make (W U B R G C), lands mostly
 );
 
 CREATE TABLE IF NOT EXISTS card_names (
@@ -134,6 +135,9 @@ def init_db(conn: sqlite3.Connection) -> None:
         from rhysticdb.cards.tags import recompute_hidden  # avoid an import cycle
 
         recompute_hidden(conn)
+    if 0 < version < 4 and "produced_mana" not in _columns(conn, "cards"):
+        # v4: which colours a card produces (filled by the next `cards import`)
+        conn.execute("ALTER TABLE cards ADD COLUMN produced_mana TEXT")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 

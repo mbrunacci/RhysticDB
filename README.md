@@ -77,8 +77,10 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
 - **Suggestions** tab: compares the deck with tens of thousands of real tournament decklists.
   Shows a deck analysis (synergy score, the closest archetype, found automatically by clustering
   the decklists, with its tournament win rate and matchups), then the five biggest differences
-  from the most similar tournament lists ("Reduce power boost", "Increase dual lands") with the
-  cards to cut or add for each, then more cards competitive decks play alongside yours.
+  from the most similar tournament lists ("Reduce power boost", "Increase 2-drops") with the
+  cards to cut or add for each, a mana base check (recommended land count, enough sources of each
+  colour, lands to add or cut), then more cards competitive decks play alongside yours. Archetypes
+  and your deck get a playstyle (Aggro, Midrange, Control, Ramp, Combo).
   Needs imported tournament data, see below and
   [docs/METAGAME.md](docs/METAGAME.md).
 

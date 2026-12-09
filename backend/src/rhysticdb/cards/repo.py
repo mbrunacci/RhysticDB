@@ -24,7 +24,7 @@ EXCLUDED_LAYOUTS = {
     "planar",
 }
 
-JSON_FIELDS = ("colors", "color_identity", "keywords", "legalities")
+JSON_FIELDS = ("colors", "color_identity", "keywords", "legalities", "produced_mana")
 
 
 def name_key(name: str) -> str:
@@ -76,6 +76,7 @@ def _card_row(card: dict) -> tuple:
         card.get("artist"),
         card.get("set_name"),
         card.get("rarity"),
+        json.dumps(card.get("produced_mana") or []),
     )
 
 
@@ -97,7 +98,7 @@ def import_cards(
             if not oracle_id:
                 continue
             conn.execute(
-                "INSERT OR REPLACE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row
+                "INSERT OR REPLACE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row
             )
             names = [(card["name"], 0)]
             names += [(f["name"], 1) for f in card.get("card_faces") or [] if f.get("name")]

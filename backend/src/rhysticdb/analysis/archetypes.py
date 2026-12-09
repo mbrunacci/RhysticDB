@@ -14,7 +14,8 @@ No source labels archetypes, so we find them by clustering, in four steps:
    is at least `join_similarity`, or at least that of the archetype's least typical members
    (5th percentile) when that is lower. The rest (true oddballs) stay "other".
 
-Each archetype is named after its colours and its most typical cards. Building needs numpy
+Each archetype is named after its colours, its most typical spell and its playstyle
+(analysis/playstyle.py), e.g. "Selesnya Aven Interrupter Midrange". Building needs numpy
 and scikit-learn and takes seconds to a couple of minutes; it runs from the CLI
 (`python -m rhysticdb.meta archetypes`). Placing a deck in an archetype afterwards
 (`ArchetypeModel.match`) is plain Python, fast enough for the web app.
@@ -28,6 +29,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from rhysticdb.analysis import playstyle
 from rhysticdb.analysis.features import CardFeatures, Deck
 from rhysticdb.meta.importer import load_decks
 
@@ -71,6 +73,7 @@ class Archetype:
     signature: list[dict]  # [{"oracle_id", "share", "overall"}], most typical first
     centroid: dict[str, float]
     id: int | None = None
+    playstyle: str = ""
 
 
 @dataclass
@@ -82,6 +85,7 @@ class BuildResult:
     members: dict[int, tuple[int, float]] = field(default_factory=dict)  # deck -> (index, sim)
     variants: int = 0
     decks: int = 0
+    style_scale: dict[str, list[float]] = field(default_factory=dict)
 
 
 # Vectors (shared by building and matching) -------------------------------------------------
@@ -190,6 +194,7 @@ def build(conn: sqlite3.Connection, fmt: str, params: Params | None = None) -> B
     overall = np.asarray(played.mean(0)).ravel()
     order = sorted(range(n_arch), key=lambda a: -(arch == a).sum())
     index = {a: k for k, a in enumerate(order)}
+    style_feats = []  # per archetype, for the playstyles below
     for a in order:
         mask = arch == a
         share_in = np.asarray(played[mask].mean(0)).ravel()
@@ -202,11 +207,12 @@ def build(conn: sqlite3.Connection, fmt: str, params: Params | None = None) -> B
         ]  # fmt: skip
         member_decks = [decks[ids[i]] for i in np.flatnonzero(mask)]
         colors = archetype_colors(member_decks, feats)
+        style_feats.append(playstyle.mean_features(member_decks, feats))
         weights = C[a]
         keep = np.argsort(-weights)[:CENTROID_SIZE]
         result.archetypes.append(
             Archetype(
-                label=archetype_label(colors, [s["oracle_id"] for s in signature], feats),
+                label="",  # named below, once the playstyles are known
                 colors=colors,
                 decks=int(mask.sum()),
                 share=round(float(mask.mean()), 4),
@@ -215,6 +221,11 @@ def build(conn: sqlite3.Connection, fmt: str, params: Params | None = None) -> B
                 centroid={cards[j]: round(float(weights[j]), 5) for j in keep if weights[j] > 0},
             )
         )
+    # Playstyles compare each archetype with the format's others, then names follow
+    result.style_scale = playstyle.scale(style_feats)
+    for a, f in zip(result.archetypes, style_feats, strict=True):
+        a.playstyle = playstyle.classify(f, result.style_scale)[0]
+    name_archetypes(result.archetypes, feats)
     for i, deck_id in enumerate(ids):
         if arch[i] >= 0:
             result.members[deck_id] = (index[int(arch[i])], round(float(own[i]), 4))
@@ -237,14 +248,33 @@ def archetype_colors(decks: list[Deck], feats: CardFeatures) -> str:
     return "".join(c for c in WUBRG if total and counts[c] / total >= COLOR_SHARE)
 
 
-def label_cards(signature: list[str], feats: CardFeatures) -> list[str]:
-    """The two most typical spells (or cards, for a deck of lands) that name an archetype."""
-    return [c for c in signature if not feats.is_land(c)][:2] or signature[:2]
+def label_cards(signature: list[str], feats: CardFeatures, n: int = 2) -> list[str]:
+    """The n most typical spells (or cards, for a deck of lands) that name an archetype."""
+    return [c for c in signature if not feats.is_land(c)][:n] or signature[:n]
 
 
-def archetype_label(colors: str, signature: list[str], feats: CardFeatures) -> str:
-    picks = [feats.name(c).split(" // ")[0] for c in label_cards(signature, feats)]
-    return f"{COLOR_NAMES.get(colors, colors)}: {', '.join(picks)}"
+def archetype_label(
+    colors: str, signature: list[str], feats: CardFeatures, style: str = "", cards: int = 1
+) -> str:
+    """'{colours} {most typical spell} {playstyle}', e.g. 'Selesnya Aven Interrupter
+    Midrange'. With cards=2 the second most typical spell is added, to tell apart two
+    archetypes that would otherwise share a name."""
+    picks = [feats.name(c).split(" // ")[0] for c in label_cards(signature, feats, cards)]
+    return f"{COLOR_NAMES.get(colors, colors)} {', '.join(picks)} {style}".strip()
+
+
+def name_archetypes(archetypes: list[Archetype], feats: CardFeatures) -> None:
+    """Name every archetype, using two cards where one would give two the same name."""
+    for a in archetypes:
+        a.label = archetype_label(a.colors, [s["oracle_id"] for s in a.signature], feats,
+                                  a.playstyle)  # fmt: skip
+    counts: dict[str, int] = {}
+    for a in archetypes:
+        counts[a.label] = counts.get(a.label, 0) + 1
+    for a in archetypes:
+        if counts[a.label] > 1:
+            a.label = archetype_label(a.colors, [s["oracle_id"] for s in a.signature], feats,
+                                      a.playstyle, cards=2)  # fmt: skip
 
 
 # Storing and reading back ------------------------------------------------------------------
@@ -257,17 +287,18 @@ def save(conn: sqlite3.Connection, result: BuildResult) -> None:
         if not result.archetypes:
             return
         conn.execute(
-            "INSERT INTO meta_archetype_models (format, built_at, decks, params, idf) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO meta_archetype_models (format, built_at, decks, params, idf, "
+            "style_scale) VALUES (?, ?, ?, ?, ?, ?)",
             (result.fmt, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-             result.decks, json.dumps(result.params.__dict__), json.dumps(result.idf)),
+             result.decks, json.dumps(result.params.__dict__), json.dumps(result.idf),
+             json.dumps(result.style_scale)),
         )  # fmt: skip
         for a in result.archetypes:
             a.id = conn.execute(
-                "INSERT INTO meta_archetypes (format, label, colors, decks, share, "
-                "min_similarity, signature, centroid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO meta_archetypes (format, label, colors, decks, share, min_similarity, "
+                "signature, centroid, playstyle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (result.fmt, a.label, a.colors, a.decks, a.share, a.min_similarity,
-                 json.dumps(a.signature), json.dumps(a.centroid)),
+                 json.dumps(a.signature), json.dumps(a.centroid), a.playstyle),
             ).lastrowid  # fmt: skip
         conn.executemany(
             "INSERT INTO meta_deck_archetypes (deck_id, archetype_id, similarity) VALUES (?, ?, ?)",
@@ -284,6 +315,7 @@ class ArchetypeModel:
     idf: dict[str, float]
     archetypes: list[Archetype]
     basics: frozenset = frozenset()
+    style_scale: dict[str, list[float]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, fmt: str) -> ArchetypeModel | None:
@@ -297,6 +329,7 @@ class ArchetypeModel:
                 id=r["id"], label=r["label"], colors=r["colors"], decks=r["decks"],
                 share=r["share"], min_similarity=r["min_similarity"],
                 signature=json.loads(r["signature"]), centroid=json.loads(r["centroid"]),
+                playstyle=r["playstyle"],
             )
             for r in conn.execute(
                 "SELECT * FROM meta_archetypes WHERE format = ? ORDER BY decks DESC", (fmt,)
@@ -305,13 +338,44 @@ class ArchetypeModel:
         basics = frozenset(
             r[0] for r in conn.execute("SELECT oracle_id FROM cards WHERE type_line LIKE 'Basic%'")
         )
-        return cls(fmt, row["built_at"], json.loads(row["idf"]), archetypes, basics)
+        scale = json.loads(row["style_scale"]) if row["style_scale"] else {}
+        return cls(fmt, row["built_at"], json.loads(row["idf"]), archetypes, basics, scale)
 
     def match(self, deck: Deck, top: int = 3) -> list[tuple[Archetype, float]]:
         """The closest archetypes, most similar first, with cosine similarity (0 to 1)."""
         vec = deck_vector(deck, self.idf, self.basics)
         scored = [(a, round(cosine(vec, a.centroid), 3)) for a in self.archetypes]
         return sorted(scored, key=lambda s: -s[1])[:top]
+
+
+def relabel(conn: sqlite3.Connection, fmt: str) -> list[Archetype]:
+    """Recompute playstyles and names of the stored archetypes without clustering again
+    (seconds instead of minutes; deck assignments and ids stay as they are)."""
+    model = ArchetypeModel.load(conn, fmt)
+    if model is None:
+        return []
+    decks = load_decks(conn, fmt)
+    members: dict[int, list[Deck]] = {}
+    for deck_id, a in deck_archetypes(conn, fmt).items():
+        if deck_id in decks:
+            members.setdefault(a, []).append(decks[deck_id])
+    feats = CardFeatures(conn, {c for ds in members.values() for d in ds for c in d})
+    feats.add(conn, {s["oracle_id"] for a in model.archetypes for s in a.signature})
+    style_feats = [playstyle.mean_features(members.get(a.id, []), feats) for a in model.archetypes]
+    style_scale = playstyle.scale([f for f in style_feats if f])
+    for a, f in zip(model.archetypes, style_feats, strict=True):
+        a.playstyle = playstyle.classify(f, style_scale)[0] if f else "Midrange"
+    name_archetypes(model.archetypes, feats)
+    with conn:
+        conn.executemany(
+            "UPDATE meta_archetypes SET label = ?, playstyle = ? WHERE id = ?",
+            [(a.label, a.playstyle, a.id) for a in model.archetypes],
+        )
+        conn.execute(
+            "UPDATE meta_archetype_models SET style_scale = ? WHERE format = ?",
+            (json.dumps(style_scale), fmt),
+        )
+    return model.archetypes
 
 
 def deck_archetypes(conn: sqlite3.Connection, fmt: str) -> dict[int, int]:

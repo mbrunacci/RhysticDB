@@ -226,6 +226,21 @@ def _suggest(collection_id: int, fmt: str | None, top: int) -> int:
 # archetypes ------------------------------------------------------------------
 
 
+def _relabel(fmt: str) -> int:
+    conn = _connect()
+    try:
+        archetypes = arch.relabel(conn, fmt)
+    finally:
+        conn.close()
+    if not archetypes:
+        print(f"No archetypes for {fmt} yet: run without --relabel first.")
+        return 1
+    print(f"Renamed {len(archetypes)} {fmt} archetypes:")
+    for a in archetypes:
+        print(f"  {a.decks:>6}  {a.label}")
+    return 0
+
+
 def _archetypes(fmt: str, merge_distance: float, min_cluster_size: int | None, show: int) -> int:
     conn = _connect()
     try:
@@ -378,6 +393,10 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     ar.add_argument("--min-cluster-size", type=int, default=None, help="default: 0.25%% of decks")
     ar.add_argument("--show", type=int, default=30, help="archetypes to list (default 30)")
+    ar.add_argument(
+        "--relabel", action="store_true",
+        help="only recompute playstyles and names of the stored archetypes (fast)",
+    )  # fmt: skip
     wrp = sub.add_parser("winrates", help="archetype and card win rates (Swiss rounds)")
     wrp.add_argument("--format", default="modern", choices=sorted(FORMATS))
     wrp.add_argument("--archetype", type=int, default=None, help="card win rates for this id")
@@ -399,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
             return _suggest(args.collection, args.format, args.top)
         if args.command == "winrates":
             return _winrates(args.format, args.archetype, args.top, args.min_games)
+        if args.command == "archetypes" and args.relabel:
+            return _relabel(args.format)
         if args.command == "archetypes":
             return _archetypes(args.format, args.merge_distance, args.min_cluster_size, args.show)
         return _evaluate(args.format, args.hide, args.max_test)
