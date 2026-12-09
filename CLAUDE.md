@@ -22,6 +22,8 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   `uv run jupyter lab ../notebooks/metagame.ipynb`, or execute into the git-ignored
   `notebooks/output/` with `uv run jupyter nbconvert --to notebook --execute
   ../notebooks/metagame.ipynb --output-dir ../notebooks/output`.
+  Kernel for other Jupyter installs / VS Code (registered once on Marco's machine):
+  `uv run python -m ipykernel install --user --name rhysticdb --display-name RhysticDB`.
 - Secrets: `backend/.env` holds `RHYSTICDB_TOPDECK_API_KEY` (git-ignored). Never print or commit it.
 
 ## Code map

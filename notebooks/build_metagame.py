@@ -25,8 +25,13 @@ A visual tour of the tournament data and what the recommender does with it:
 5. The hide-cards test: how good are the suggestions?
 6. Suggestions for one of your decks
 
-**Run it** from `backend/` with `uv run jupyter lab ../notebooks/metagame.ipynb`
-(or open it in VS Code and pick the `backend/.venv` kernel). The data comes from the local
+**Run it** from `backend/` with `uv run jupyter lab ../notebooks/metagame.ipynb`.
+To use another Jupyter (VS Code, a global install), register the project environment as a
+kernel once, from `backend/`:
+```
+uv run python -m ipykernel install --user --name rhysticdb --display-name RhysticDB
+```
+and pick "RhysticDB" as the kernel. The data comes from the local
 database, so import tournaments first (see `docs/METAGAME.md`).
 
 **Data sources.** Most lists come from the MTGODecklistCache archive (local analysis only,
