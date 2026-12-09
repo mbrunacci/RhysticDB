@@ -1,0 +1,129 @@
+# Metagame data and card suggestions
+
+Steps 1 to 3 of the recommender plan (see the whiteboard): import competitive decklists
+with match results, suggest cards, compare decks with similar successful decks, and measure
+how good the suggestions are. Results show up in the **Suggestions** tab of every deck.
+
+## Two data sources
+
+| | MTGODecklistCache archive | TopDeck.gg API |
+|---|---|---|
+| Key needed | no | yes (free) |
+| Covers | MTGO top 32 and 5-0 lists, melee.gg and topdeck.gg events | paper events on TopDeck |
+| Dates | archive stopped mid 2025 | current |
+| Match results | full rounds for melee/topdeck, playoffs only for MTGO | full rounds |
+| Use | local analysis only (no licence file: don't republish) | show "Data provided by TopDeck.gg" |
+
+Start with the archive (no key), add TopDeck for current data:
+
+```bash
+uv run python -m rhysticdb.meta import-archive --format modern     # ~1 min download, ~30 s import
+```
+
+The archive is downloaded to `data/MTGODecklistCache` (git-ignored, about 330 MB on disk for
+the default sources; `--old-mtgo` adds MTGO 2020 to June 2024, another ~1 GB). Each format is
+added to the same download. Once imported you can delete that folder; the decks stay in the
+database. `--since 2024-07-01` is the default date filter.
+
+## TopDeck setup (once)
+
+1. Get a free API key at <https://topdeck.gg/developers>.
+2. Put it in `backend/.env` (git-ignored, never commit it):
+
+   ```
+   RHYSTICDB_TOPDECK_API_KEY=your-key-here
+   ```
+
+3. Make sure the local card database is filled (`uv run rhysticdb cards import`), since
+   decklists are matched to cards by name.
+
+## Commands (from `backend/`)
+
+```bash
+uv run python -m rhysticdb.meta import-archive --format modern
+uv run python -m rhysticdb.meta import-topdeck --format modern --days 60
+uv run python -m rhysticdb.meta status
+uv run python -m rhysticdb.meta suggest --collection 3      # 3 = the deck id in the URL, #/c/3
+uv run python -m rhysticdb.meta evaluate --format modern
+```
+
+- **import-topdeck** fetches completed tournaments in weekly chunks. TopDeck allows 5 searches
+  a minute, so 60 days takes about 2 minutes. Re-running is safe: a tournament imported again
+  replaces its old copy. It prints card names it couldn't match (new cards: run
+  `bulk download oracle_cards` and `cards import` again) and any deck sections it didn't
+  recognise. Options: `--min-players 32` skips small events, `--chunk-days` sets the window.
+- **status** shows events, entries, decklists and matches per format.
+- **suggest** ranks cards for one of your decks (its format must have imported decks):
+  - *Synergy*: average NPMI of the deck's card pairs, -1 to 1 (how much more often than chance
+    competitive decks play these cards together), and how many pairs we have data for.
+  - *Suggested cards*: legal, non-basic cards that are most often played with your cards,
+    with the cards that pull each suggestion in.
+  - *Compared with similar decks*: lands, average mana value and functional tags (removal,
+    card draw...) where your deck is outside the typical range of its 25 most similar decks.
+- **evaluate** runs the hide-cards test (on up to 2,000 test decks, `--max-test` to change): hide 3 cards from real decks and check whether the
+  suggestions find them, against a "most popular cards" baseline. Any change to the
+  recommender should improve these numbers.
+
+## Results on real data (Modern, July 2024 to June 2025)
+
+53,280 decklists from 1,132 events. Hide-cards test, 3 hidden cards per deck, 10,643 test decks:
+
+| method | found in top 10 | in top 25 | MRR |
+|---|---|---|---|
+| co-occurrence | 84% | 91% | 0.89 |
+| most popular cards | 21% | 38% | 0.22 |
+
+This flatters the method: Modern archetypes are stable and many players run near-identical
+lists. Niche decks get weaker suggestions, especially when their cards never appear in the
+imported decks (the Suggestions tab lists those). Tag-based suggestions (plan step 4) are meant
+for exactly that case.
+
+Speed: building a format's model takes 15 to 20 s for 53k decks; the server does it in the
+background at start-up and again whenever new data is imported. After that one analysis
+takes about 0.4 s.
+
+## The Suggestions tab
+
+- Synergy: average NPMI of the deck's card pairs (-1 to 1) and the share of pairs with data.
+- Suggested cards with "+ Main / + Side" buttons: legal in the format, never basic lands,
+  ranked by "fit" (average NPMI with your non-basic cards), with the cards that pull them in.
+- Compared with similar decks: per 60 cards against the 25 most similar distinct lists;
+  tags with identical numbers are merged into one row ("+3 similar tags").
+- A deck with no format, or a format without data, can be compared with any imported format.
+
+## What gets stored
+
+Four tables, created automatically (`meta_events`, `meta_decks`, `meta_deck_cards`,
+`meta_matches`). Records are the Swiss record when TopDeck gives it; top-cut matches are
+flagged `is_playoff` so later win-rate work can leave them out.
+
+## Attribution
+
+TopDeck's API terms ask every project that uses the data to show a visible credit and a link
+to TopDeck.gg. The commands print it; when this reaches the web UI, add
+"Data provided by [TopDeck.gg](https://topdeck.gg)" wherever the data is shown.
+
+## Known unknowns
+
+TopDeck's docs don't spell out the per-card shape of their structured decklists, so the
+importer accepts the likely shapes (`{"Mainboard": {"Card": {"count": 4}}}`, plain numbers,
+or lists of `{name, count}`) plus text lists with `~~Mainboard~~` headers. If the first real
+import reports many decks without lists, look at one raw response and adjust
+`cards_from_deckobj` in `meta/importer.py`.
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `meta/topdeck.py` | API client: key, 5-per-minute spacing, waits on 429 |
+| `meta/decklistcache.py` | archive download (sparse git clone) and conversion |
+| `meta/importer.py` | tournament JSON to tables; decklist parsing; `load_decks()` |
+| `meta/schema.py` | the four tables |
+| `meta/__main__.py` | the commands above |
+| `analysis/features.py` | deck profile: curve, lands, average mana value, tag counts |
+| `analysis/cooccurrence.py` | NPMI synergy, deck synergy score, card suggestions |
+| `analysis/benchmark.py` | nearest similar decks and the gap report |
+| `analysis/evaluate.py` | the hide-cards test |
+| `analysis/model.py` | per-format model built once and cached; `analyse()` for the API |
+| `api/analysis.py` | `/api/collections/{id}/suggestions`, `/api/meta/status`, start-up warm-up |
+| `frontend/js/views/suggestions.js` | the Suggestions tab |

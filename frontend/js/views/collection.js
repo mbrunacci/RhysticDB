@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
 import { attachAutocomplete, esc, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
+import { renderSuggestions } from "./suggestions.js";
 import { renderTags } from "./tags.js";
 
 const BOARD_LABELS = { main: "Main deck", side: "Sideboard", maybe: "Maybeboard" };
@@ -173,12 +174,13 @@ export async function renderCollection(root, id) {
         </div>
       </form>
       <div class="tabs" role="tablist">
-        ${[["cards", "Cards"], ["stats", "Mana curve"], ["tags", "Tags"]]
+        ${[["cards", "Cards"], ["stats", "Mana curve"], ["tags", "Tags"], ["suggest", "Suggestions"]]
           .map(([k, label]) => `<button role="tab" data-tab="${k}" class="${tab === k ? "current" : ""}">${label}</button>`)
           .join("")}
       </div>
       ${tab === "stats" ? statsHtml(d.stats) : ""}
       ${tab === "tags" ? `<div id="tags-panel"></div>` : ""}
+      ${tab === "suggest" ? `<div id="suggest-panel"></div>` : ""}
       ${tab === "cards" ? cardsTabHtml() : ""}`;
     bind();
   }
@@ -222,6 +224,7 @@ export async function renderCollection(root, id) {
     );
     if (tab === "stats") bindStats(root, d.stats);
     if (tab === "tags") renderTags($("#tags-panel"), d);
+    if (tab === "suggest") renderSuggestions($("#suggest-panel"), d, (detail) => apply(detail));
 
     $("#duplicate").addEventListener("click", async () => {
       const name = prompt("Name for the copy:", `${d.name} (copy)`);

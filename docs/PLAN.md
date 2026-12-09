@@ -65,6 +65,10 @@ backend/src/rhysticdb/
   Moxfield/CubeCobra URL, compare the tag profile of two decks.
 
 ### Phase 2: Decklists and cube lists
+- [x] Tournament decklists with match results: TopDeck.gg API (needs key) and the
+  MTGODecklistCache archive (no key, up to mid 2025). See docs/METAGAME.md.
+- [x] Stored as meta_events / meta_decks / meta_deck_cards / meta_matches, names matched to oracle ids.
+- Still open: cube lists (CubeCobra exports), MTGTop8 as an extra placements-only source.
 - Find sources and check their terms of use before scraping anything. Candidates to research:
   - 60-card: tournament results sites (MTGTop8, MTGGoldfish, MTGO league dumps), Moxfield/Archidekt public decks.
   - Cube: CubeCobra (has exports).
@@ -72,6 +76,19 @@ backend/src/rhysticdb/
 - Normalize names to `oracle_id` using the local card DB.
 
 ### Phase 3: Analysis ideas (pick one or two to start)
+Done (whiteboard steps 1 to 3):
+- [x] Co-occurrence synergy (NPMI) and card suggestions, deck synergy score.
+- [x] Comparison with the most similar tournament lists (profile = curve, lands, tag counts).
+- [x] Hide-cards test vs. a popularity baseline. Modern, 53k decks: 84% recall@10 vs 21%.
+- [x] Suggestions tab in the web app, model cached per format.
+
+Next (whiteboard step 4 onwards):
+- Tag-based suggestions for niche decks whose cards never show up in tournament decks
+  (functional "cards like this" from oracle tags and text), blended with co-occurrence.
+- Embeddings (item2vec on decklists + tag features) and a hybrid scorer, judged by the hide-cards test.
+- Win rates (step 5): card and archetype win rates from meta_matches, Bayesian shrinkage,
+  Swiss rounds only (playoffs are flagged).
+
 - **Synergy / "EDHREC for 60"**: co-occurrence statistics per format. For card A, rank cards B by
   lift = P(B | A) / P(B), filtered to a minimum number of decks. Same idea per archetype.
 - **Cube recommender**: given a cube list, suggest cards that often appear alongside its cards

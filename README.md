@@ -73,6 +73,11 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
   Hide or show any tag yourself from the Tags tab; choices are stored by tag id and survive the daily
   tag updates, as [Scryfall's tag docs](https://scryfall.com/docs/api/tags) recommend.
   The card details popup also lists each card's tags.
+- **Suggestions** tab: compares the deck with tens of thousands of real tournament decklists.
+  Shows a synergy score, suggested cards (cards competitive decks play alongside yours, legal in
+  the format, with + Main / + Side buttons) and where the deck differs from the most similar
+  tournament lists (per 60 cards). Needs imported tournament data, see below and
+  [docs/METAGAME.md](docs/METAGAME.md).
 
 Download Scryfall's card database (bulk data) into `data/scryfall/`:
 
@@ -83,6 +88,15 @@ uv run rhysticdb bulk status                  # offline: what you have locally a
 uv run rhysticdb bulk clean oracle_cards      # delete one type (asks first; --all for everything, -y to skip the question)
 uv run rhysticdb cards import                 # (re)build the local card database (+ oracle_tags if downloaded)
 uv run rhysticdb cards status
+```
+
+Import tournament decklists for the Suggestions tab (details in [docs/METAGAME.md](docs/METAGAME.md)):
+
+```bash
+uv run python -m rhysticdb.meta import-archive --format modern   # public archive, no key needed
+uv run python -m rhysticdb.meta import-topdeck --format modern   # current events, needs a TopDeck key
+uv run python -m rhysticdb.meta status
+uv run python -m rhysticdb.meta evaluate --format modern         # how good are the suggestions?
 ```
 
 `oracle_cards` (one entry per unique card, about 25 MB compressed) is what we need for gameplay analysis.
@@ -113,7 +127,10 @@ RhysticDB/
 │   │   ├── db.py            SQLite schema and connection
 │   │   ├── cards/           Local card database (repo.py) and oracle tags (tags.py)
 │   │   ├── decks/           Decks and cubes: list parser, format rules, stats, service
-│   │   ├── api/             HTTP routes (collections.py: decks/cubes, routes.py: Scryfall search)
+│   │   ├── api/             HTTP routes (collections.py: decks/cubes, analysis.py: suggestions,
+│   │   │                    routes.py: Scryfall search)
+│   │   ├── meta/            Tournament data: TopDeck client, archive importer, `python -m rhysticdb.meta`
+│   │   ├── analysis/        Deck profiles, co-occurrence synergy, similar decks, hide-cards test
 │   │   └── scryfall/
 │   │       ├── client.py    Polite Scryfall API client (headers, cache, 429 handling)
 │   │       ├── ratelimit.py Rate limits, 429 cooldown, cache
@@ -122,7 +139,8 @@ RhysticDB/
 ├── frontend/                Static app, no build step (index.html, style.css, js/ modules)
 ├── data/                    Local data: bulk dumps, rhysticdb.sqlite (git-ignored)
 ├── notebooks/               Jupyter notebooks for exploration
-└── docs/PLAN.md             Roadmap and architecture notes
+├── docs/PLAN.md             Roadmap and architecture notes
+└── docs/METAGAME.md         Tournament data and the suggestion engine
 ```
 
 ## Using Scryfall data responsibly
@@ -145,6 +163,14 @@ We depend on Scryfall's generosity, so please follow their rules
 RhysticDB is unofficial Fan Content permitted under the
 [Wizards of the Coast Fan Content Policy](https://company.wizards.com/fancontentpolicy).
 Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast.
+
+## Tournament data sources
+
+- [TopDeck.gg](https://topdeck.gg) API: free key, 5 searches a minute. Its terms require a visible
+  "Data provided by TopDeck.gg" credit with a link wherever the data is shown (the Suggestions tab does this).
+- [MTGODecklistCache](https://github.com/Badaro/MTGODecklistCache): public archive of MTGO, melee.gg and
+  topdeck.gg results up to mid 2025. It has no licence file, so we only use it locally for analysis
+  and never republish it.
 
 ## Contributing
 

@@ -41,3 +41,6 @@ data/*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Files the Claude desktop app saves into the project
+Claude outputs/
