@@ -85,23 +85,24 @@ def gap_report(
     def per60(count: float, p: Profile) -> float:
         return round(count * PER / p.total, 1) if p.total else 0.0
 
-    def row(label: str, you: float, values: list[float]) -> dict:
+    def row(key: str, label: str, you: float, values: list[float]) -> dict:
         low, mid, high = (round(_quantile(values, q), 1) for q in (0.25, 0.5, 0.75))
         spread = max(high - low, 1.0)
         outside = 0.0 if low <= you <= high else min(abs(you - low), abs(you - high)) / spread
-        return {"label": label, "you": you, "typical": mid, "low": low, "high": high,
-                "outside": round(outside, 2), "same_as": []}  # fmt: skip
+        return {"key": key, "label": label, "you": you, "typical": mid, "low": low,
+                "high": high, "outside": round(outside, 2), "same_as": [],
+                "tag_ids": [key] if key not in ("lands", "mv") else []}  # fmt: skip
 
     rows = [
-        row("Lands", per60(mine.lands, mine), [per60(p.lands, p) for p in profiles]),
-        row("Average mana value", round(mine.average_mv, 2),
+        row("lands", "Lands", per60(mine.lands, mine), [per60(p.lands, p) for p in profiles]),
+        row("mv", "Average mana value", round(mine.average_mv, 2),
             [round(p.average_mv, 2) for p in profiles]),
     ]  # fmt: skip
     tag_ids = {t for p in profiles for t in p.tag_counts}
     for t in sorted(tag_ids, key=lambda t: feats.tag_labels.get(t, t)):
         if sum(1 for p in profiles if p.tag_counts.get(t)) / len(profiles) < min_presence:
             continue
-        rows.append(row(feats.tag_labels.get(t, t), per60(mine.tag_counts.get(t, 0), mine),
+        rows.append(row(t, feats.tag_labels.get(t, t), per60(mine.tag_counts.get(t, 0), mine),
                         [per60(p.tag_counts.get(t, 0), p) for p in profiles]))  # fmt: skip
 
     # Merge tags that tell the same story (identical numbers), keeping the shortest label.
@@ -114,9 +115,11 @@ def gap_report(
         keep = merged[key]
         if len(r["label"]) < len(keep["label"]):
             r["same_as"] = keep["same_as"] + [keep["label"]]
+            r["tag_ids"] = keep["tag_ids"] + r["tag_ids"]
             merged[key] = r
         else:
             keep["same_as"].append(r["label"])
+            keep["tag_ids"] += r["tag_ids"]
     rows = list(merged.values())
     rows.sort(key=lambda r: (-r["outside"], -abs(r["you"] - r["typical"])))
     return {

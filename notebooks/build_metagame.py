@@ -55,6 +55,7 @@ from rhysticdb.analysis.cooccurrence import CoOccurrence
 from rhysticdb.analysis.evaluate import hide_cards_test
 from rhysticdb.analysis.features import CardFeatures
 from rhysticdb.analysis.model import FormatModel
+from rhysticdb.analysis.winrates import WinRates, load_matches
 from rhysticdb.config import settings
 from rhysticdb.meta.importer import load_decks
 from rhysticdb.meta.schema import init_meta
@@ -360,7 +361,66 @@ else:
                                      for s in a.signature[:6])}
          for a in archetype_model.archetypes]
     )"""),
-    md("""## 6. The hide-cards test
+    md("""## 6. Win rates
+
+Which archetypes won, from Swiss rounds only (top-cut matches flatter the decks that got
+there), with draws as half a win and mirror matches left out. The dots are the raw win rate
+with its 95% interval; the diamonds are the Bradley-Terry estimate, which also accounts for who
+each archetype happened to face and pulls small samples towards 50%. The archive stops in
+June 2025, so bans since then are not reflected. Then the matchup table of the most played
+archetypes: each raw result pulled towards what Bradley-Terry predicts for the pair."""),
+    code("""MIN_GAMES = 200      # archetypes with fewer Swiss games are left out of the chart
+MATCHUP_ARCHETYPES = 10
+
+if archetype_model is not None:
+    wr = WinRates.build(load_matches(conn, FORMAT))
+    rows = pd.DataFrame(
+        [{"id": a, "archetype": labels.get(a, str(a)), **wr.archetype(a)} for a in wr.records]
+    )
+    rows = rows[rows["games"] >= MIN_GAMES].sort_values("expected")
+    lo = rows["interval"].map(lambda iv: iv[0])
+    hi = rows["interval"].map(lambda iv: iv[1])
+    fig = go.Figure()
+    fig.add_scatter(
+        x=rows["win_rate"], y=rows["archetype"], mode="markers", name="raw win rate",
+        marker=dict(size=9, color=SERIES[0]),
+        error_x=dict(type="data", symmetric=False, array=hi - rows["win_rate"],
+                     arrayminus=rows["win_rate"] - lo, color=SERIES[0], thickness=1.5),
+        customdata=rows[["games", "field_share"]],
+        hovertemplate="%{y}<br>%{x:.1%} over %{customdata[0]:,} games, "
+                      "%{customdata[1]:.1%} of the field<extra></extra>",
+    )
+    fig.add_scatter(
+        x=rows["expected"], y=rows["archetype"], mode="markers", name="Bradley-Terry estimate",
+        marker=dict(size=9, symbol="diamond", color=SERIES[1]),
+        hovertemplate="%{y}<br>Bradley-Terry: %{x:.1%}<extra></extra>",
+    )
+    fig.add_vline(x=0.5, line=dict(color=OTHER, dash="dot"))
+    fig.update_layout(
+        title=f"{FORMAT.title()} archetype win rates ({len(wr.matches):,} Swiss matches)",
+        xaxis=dict(tickformat=".0%", title="win rate"), height=26 * len(rows) + 160,
+        margin=dict(l=420), legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0),
+    )
+    fig.show()"""),
+    code("""if archetype_model is not None:
+    common = sorted(wr.field, key=lambda a: -wr.field[a])[:MATCHUP_ARCHETYPES]
+    names = [labels.get(a, str(a)) for a in common]
+    grid = [[wr.matchup(a, b) for b in common] for a in common]
+    z = [[m["win_rate"] if m else None for m in row] for row in grid]
+    text = [[f"{m['win_rate']:.0%}<br>{m['games']}" if m else "" for m in row] for row in grid]
+    fig = go.Figure(go.Heatmap(
+        z=z, x=names, y=names, text=text, texttemplate="%{text}", zmid=0.5, zmin=0.3, zmax=0.7,
+        colorscale=[[0, SERIES[7]], [0.5, "#f2f2f2"], [1, SERIES[0]]],
+        colorbar=dict(title="row wins", tickformat=".0%"),
+        hovertemplate="%{y}<br>vs %{x}: %{z:.1%}<extra></extra>",
+    ))
+    fig.update_layout(
+        title="Matchups: the row archetype's win rate against the column (games below)",
+        yaxis=dict(autorange="reversed"), xaxis=dict(tickangle=35), height=720,
+        margin=dict(l=380, b=260),
+    )
+    fig.show()"""),
+    md("""## 7. The hide-cards test
 
 How we judge the recommender: take real decks the model has not seen, hide 3 non-land cards,
 and check whether the suggestions find them. *recall@10* is the share of hidden cards found
@@ -383,7 +443,7 @@ fig.update_layout(
 )
 fig.show()
 pd.DataFrame({labels[m]: result[m] for m in ("cooccurrence", "popularity")}).T"""),
-    md("""## 7. Suggestions for one of your decks
+    md("""## 8. Suggestions for one of your decks
 
 The same analysis as the Suggestions tab in the app, for the deck `EXAMPLE_DECK_ID`, in its
 own format (or `FORMAT` if it has none)."""),

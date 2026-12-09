@@ -61,3 +61,21 @@ def test_cache_rebuilds_when_data_changes(mconn):
     db.set_state(mconn, "x", "y")  # unrelated changes don't matter
     mconn.execute("UPDATE tags SET hidden = 1 WHERE id = 't-spot'")
     assert cache.get(mconn, "legacy") is not second  # tag visibility does
+
+
+def test_gap_actions(mconn):
+    model = ModelCache().get(mconn, "legacy")
+    # Burn without Lightning Bolt, padded with lands: too many lands, too little removal
+    result = model.analyse(mconn, {"fireice": 2, "rats": 4, "mountain": 30})
+    gaps = {g["label"]: g for g in result["gaps"]}
+    assert 0 < len(gaps) <= 5
+    assert all(g["outside"] > 0 for g in gaps.values())
+    lands = gaps["Lands"]
+    assert lands["direction"] == "reduce"
+    assert [c["name"] for c in lands["cards"]] == ["Mountain"] and lands["cards"][0][
+        "quantity"
+    ] == 30
+    spot = next(g for g in gaps.values() if "spot removal" in [g["label"], *g["same_as"]])
+    assert spot["direction"] == "increase" and spot["cards"][0]["name"] == "Lightning Bolt"
+    bolt = next(s for s in result["suggestions"] if s["name"] == "Lightning Bolt")
+    assert spot["label"] in bolt["fills"]

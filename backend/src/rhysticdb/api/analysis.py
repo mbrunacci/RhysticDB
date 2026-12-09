@@ -68,6 +68,49 @@ def archetypes(fmt: str, conn: sqlite3.Connection = Conn) -> dict:
     }  # fmt: skip
 
 
+def _model_with_winrates(conn: sqlite3.Connection, fmt: str):
+    if fmt not in FORMATS:
+        raise HTTPException(404, f"Unknown format {fmt!r}")
+    model = CACHE.get(conn, fmt)
+    if not model.winrates or not model.winrates.records:
+        raise HTTPException(404, f"No archetypes with match results for {fmt} yet")
+    return model
+
+
+@router.get("/meta/{fmt}/winrates")
+def winrates(fmt: str, top: int = Query(12, ge=2, le=60), conn: sqlite3.Connection = Conn) -> dict:
+    """Archetype win rates (Swiss rounds) and the matchup table of the `top` most played."""
+    model = _model_with_winrates(conn, fmt)
+    wr = model.winrates
+    rows = [{"id": a, "label": model.label(a), **wr.archetype(a)} for a in wr.records]
+    rows.sort(key=lambda r: -(r["expected"] or 0))
+    common = sorted(wr.field, key=lambda a: -wr.field[a])[:top]
+    return {
+        "format": fmt,
+        "matches": len(wr.matches),
+        "archetypes": rows,
+        "matchups": {
+            "archetypes": [{"id": a, "label": model.label(a)} for a in common],
+            "rows": [[wr.matchup(a, b) for b in common] for a in common],
+        },
+    }
+
+
+@router.get("/meta/{fmt}/archetypes/{archetype_id}/cards")
+def archetype_cards(fmt: str, archetype_id: int, conn: sqlite3.Connection = Conn) -> dict:
+    """How the archetype's decks did with and without each card (month-adjusted)."""
+    model = _model_with_winrates(conn, fmt)
+    if archetype_id not in model.winrates.records:
+        raise HTTPException(404, f"No archetype {archetype_id} with matches in {fmt}")
+    cards = model.winrates.cards(archetype_id, model.decks)
+    return {
+        "format": fmt,
+        "archetype": {"id": archetype_id, "label": model.label(archetype_id),
+                      **model.winrates.archetype(archetype_id)},
+        "cards": [{"name": model.feats.name(c["oracle_id"]), **c} for c in cards],
+    }  # fmt: skip
+
+
 @router.get("/collections/{collection_id}/suggestions")
 def suggestions(
     collection_id: int,

@@ -83,3 +83,10 @@ def test_archetypes_endpoint(client):
     deck = make_deck(client)
     s = client.get(f"/api/collections/{deck['id']}/suggestions").json()
     assert s["archetypes"][0]["fits"] and "Lightning Bolt" in s["archetypes"][0]["label"]
+
+
+def test_winrates_endpoints(client):
+    assert client.get("/api/meta/nope/winrates").status_code == 404
+    # no archetypes built in the test DB: a clear 404, not a crash
+    assert client.get("/api/meta/modern/winrates").status_code == 404
+    assert client.get("/api/meta/modern/archetypes/1/cards").status_code == 404

@@ -6,6 +6,7 @@
   uv run python -m rhysticdb.meta suggest --collection 3
   uv run python -m rhysticdb.meta evaluate --format modern
   uv run python -m rhysticdb.meta archetypes --format modern
+  uv run python -m rhysticdb.meta winrates --format modern [--archetype ID]
 
 The TopDeck API key goes in backend/.env as RHYSTICDB_TOPDECK_API_KEY=... (git-ignored).
 """
@@ -256,6 +257,66 @@ def _archetypes(fmt: str, merge_distance: float, min_cluster_size: int | None, s
     return 0
 
 
+# winrates --------------------------------------------------------------------
+
+
+def _winrates(fmt: str, archetype: int | None, top: int, min_games: int) -> int:
+    conn = _connect()
+    try:
+        model = FormatModel.build(conn, fmt)
+    finally:
+        conn.close()
+    wr = model.winrates
+    if not wr or not wr.records:
+        print(f"No archetypes with Swiss matches for {fmt}. Run: "
+              f"uv run python -m rhysticdb.meta archetypes --format {fmt}")  # fmt: skip
+        return 1
+    if archetype is not None:
+        return _card_winrates(model, archetype, top)
+    print(f"{fmt} win rates from {len(wr.matches):,} Swiss matches (mirrors left out; "
+          "draws = half a win)\n")  # fmt: skip
+    print(f"{'id':>5} {'field':>6} {'games':>6} {'win rate':>9} {'95% interval':>14} "
+          f"{'vs field':>9}  archetype")  # fmt: skip
+    rows = sorted(
+        (a for a in wr.records if wr.records[a].games >= min_games),
+        key=lambda a: -(wr.expected(a) or 0),
+    )
+    small = len(wr.records) - len(rows)
+    for a in rows[:top]:
+        r = wr.archetype(a)
+        lo, hi = r["interval"]
+        print(f"{a:>5} {r['field_share']:>6.1%} {r['games']:>6} {r['win_rate']:>9.1%} "
+              f"{lo:>6.1%} to {hi:<6.1%} {r['expected']:>9.1%}  {model.label(a)}")  # fmt: skip
+    if len(rows) > top:
+        print(f"... and {len(rows) - top} more (--top to list them)")
+    if small:
+        print(f"{small} archetypes with fewer than {min_games} games not shown (--min-games)")
+    print("\n'vs field' is the Bradley-Terry estimate (accounts for who each archetype played).")
+    print("Card win rates for one archetype: --archetype ID")
+    return 0
+
+
+def _card_winrates(model: FormatModel, archetype: int, top: int) -> int:
+    wr = model.winrates
+    if archetype not in wr.records:
+        print(f"No archetype {archetype} with matches; run without --archetype to see the ids")
+        return 1
+    r = wr.archetype(archetype)
+    cards = wr.cards(archetype, model.decks)
+    print(f"{model.label(archetype)}: {r['win_rate']:.1%} over {r['games']:,} games\n")
+    print("Card effect = win rate of its decks with the card minus without, each compared with")
+    print("the archetype in the same month (in points, pulled towards 0):\n")
+    print(f"{'effect':>7} {'95% interval':>16} {'in decks':>9}  card")
+    for c in cards[:top] + ([] if len(cards) <= 2 * top else [None]) + cards[-top:][::-1]:
+        if c is None:
+            print("    ...")
+            continue
+        lo, hi = c["interval"]
+        print(f"{c['difference'] * 100:>+6.1f} {lo * 100:>+7.1f} to {hi * 100:<+6.1f} "
+              f"{c['share']:>9.0%}  {model.feats.name(c['oracle_id'])}")  # fmt: skip
+    return 0
+
+
 # evaluate --------------------------------------------------------------------
 
 
@@ -317,6 +378,11 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     ar.add_argument("--min-cluster-size", type=int, default=None, help="default: 0.25%% of decks")
     ar.add_argument("--show", type=int, default=30, help="archetypes to list (default 30)")
+    wrp = sub.add_parser("winrates", help="archetype and card win rates (Swiss rounds)")
+    wrp.add_argument("--format", default="modern", choices=sorted(FORMATS))
+    wrp.add_argument("--archetype", type=int, default=None, help="card win rates for this id")
+    wrp.add_argument("--top", type=int, default=25, help="rows to list (default 25)")
+    wrp.add_argument("--min-games", type=int, default=200, help="hide smaller (default 200)")
     args = parser.parse_args(argv)
     try:
         if args.command == "import-topdeck":
@@ -331,6 +397,8 @@ def main(argv: list[str] | None = None) -> int:
             return _status()
         if args.command == "suggest":
             return _suggest(args.collection, args.format, args.top)
+        if args.command == "winrates":
+            return _winrates(args.format, args.archetype, args.top, args.min_games)
         if args.command == "archetypes":
             return _archetypes(args.format, args.merge_distance, args.min_cluster_size, args.show)
         return _evaluate(args.format, args.hide, args.max_test)

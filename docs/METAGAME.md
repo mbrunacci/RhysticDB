@@ -46,6 +46,8 @@ uv run python -m rhysticdb.meta status
 uv run python -m rhysticdb.meta suggest --collection 3      # 3 = the deck id in the URL, #/c/3
 uv run python -m rhysticdb.meta evaluate --format modern
 uv run python -m rhysticdb.meta archetypes --format modern
+uv run python -m rhysticdb.meta winrates --format modern                # archetype table
+uv run python -m rhysticdb.meta winrates --format modern --archetype 139 # its cards
 ```
 
 - **import-topdeck** fetches completed tournaments in weekly chunks. TopDeck allows 5 searches
@@ -68,6 +70,9 @@ uv run python -m rhysticdb.meta archetypes --format modern
 - **archetypes** groups the format's decklists into archetypes and stores them (about 45 s
   for pioneer, 2.5 min for modern). Run it again after importing new data. Options:
   `--merge-distance` (default 0.5; lower gives more, finer archetypes), `--min-cluster-size`.
+- **winrates** prints archetype win rates (archetypes with at least `--min-games`, default 200),
+  or with `--archetype ID` how that archetype's decks did with and without each card. Needs
+  archetypes first.
 
 ## Archetypes
 
@@ -91,6 +96,28 @@ the closest archetype play that yours doesn't. A niche deck full of cards no tou
 plays will be far from every archetype, which is the honest answer. `GET /api/meta/{format}/archetypes`
 lists a format's archetypes.
 
+## Win rates
+
+`analysis/winrates.py`. Only Swiss rounds count (top-cut matches flatter the decks that reach
+them), draws are half a win, and only matches where both decks belong to an archetype.
+
+- **Archetype win rate**: raw record with a 95% Wilson interval, mirror matches left out.
+- **Strength against the field**: a Bradley-Terry model (P(A beats B) = s_A / (s_A + s_B)),
+  which accounts for who each archetype happened to face. Every archetype starts with 20
+  virtual games at 50%, so small archetypes don't run off to extremes.
+- **Matchups**: the raw head-to-head record pulled towards Bradley-Terry's prediction for the
+  pair (a prior worth 10 games). The app lists best and worst matchups with 30+ games.
+- **Cards within an archetype**: each deck's result compared with its archetype *in the same
+  month*, then decks with the card against decks without it (pulled towards 0, worth 20
+  games). The month matters: after a ban an archetype's win rate shifts, and the cards it
+  played before and after would otherwise take the credit or the blame. Cards in under 5% or
+  over 95% of the archetype's decks are skipped (nothing to compare).
+
+Modern (40k matches): Nadu 58%, Breach 56%, Belcher 53%, Boros Energy 52% against the field.
+These are from the archive (July 2024 to June 2025), so later bans aren't reflected.
+API: `GET /api/meta/{format}/winrates` (table plus a matchup grid) and
+`GET /api/meta/{format}/archetypes/{id}/cards`.
+
 ## Results on real data (Modern, July 2024 to June 2025)
 
 53,280 decklists from 1,132 events. Hide-cards test, 3 hidden cards per deck, 10,643 test decks:
@@ -111,12 +138,24 @@ takes about 0.4 s.
 
 ## The Suggestions tab
 
-- Synergy: average NPMI of the deck's card pairs (-1 to 1) and the share of pairs with data.
-- Suggested cards with "+ Main / + Side" buttons: legal in the format, never basic lands,
-  ranked by "fit" (average NPMI with your non-basic cards), with the cards that pull them in.
-- Compared with similar decks: per 60 cards against the 25 most similar distinct lists;
-  tags with identical numbers are merged into one row ("+3 similar tags").
-- A deck with no format, or a format without data, can be compared with any imported format.
+Top to bottom:
+- **Deck analysis**: synergy (average NPMI of the deck's card pairs, -1 to 1), the share of
+  pairs with data, and the closest archetype with its win rate, best and worst matchups and the
+  cards its decks play that yours doesn't.
+- **Top 5 suggestions**: the five measurements (lands, average mana value, tags) furthest
+  outside the range of the 25 most similar distinct lists, per 60 cards. Each says
+  "Reduce" or "Increase" and lists cards: for Reduce your own cards of that kind, least
+  connected to the rest of the deck first (lowest average NPMI), with -1 / Remove buttons;
+  for Increase suggested cards of that kind by fit, topped up from the similar lists. Five
+  shown, the rest behind "Show more".
+- **More cards that fit**: cards tournament decks play together with yours (co-occurrence only,
+  no tags), with the cards of yours that pull each in; a chip marks a card that also fills an
+  Increase gap.
+- All measurements, in a collapsed table.
+
+The tab keeps its result per deck and only recalculates when the main deck or the format
+changes. A deck with no format, or a format without data, can be compared with any imported
+format.
 
 ## What gets stored
 
@@ -152,6 +191,7 @@ import reports many decks without lists, look at one raw response and adjust
 | `analysis/benchmark.py` | nearest similar decks and the gap report |
 | `analysis/evaluate.py` | the hide-cards test |
 | `analysis/archetypes.py` | clustering into archetypes, naming, placing a deck among them |
+| `analysis/winrates.py` | archetype, matchup and card win rates (Bradley-Terry, shrinkage) |
 | `analysis/model.py` | per-format model built once and cached; `analyse()` for the API |
-| `api/analysis.py` | `/api/collections/{id}/suggestions`, `/api/meta/status`, start-up warm-up |
+| `api/analysis.py` | suggestions, archetypes, win rates, `/api/meta/status`, start-up warm-up |
 | `frontend/js/views/suggestions.js` | the Suggestions tab |

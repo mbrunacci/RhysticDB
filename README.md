@@ -75,10 +75,10 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
   tag updates, as [Scryfall's tag docs](https://scryfall.com/docs/api/tags) recommend.
   The card details popup also lists each card's tags.
 - **Suggestions** tab: compares the deck with tens of thousands of real tournament decklists.
-  Shows a synergy score, suggested cards (cards competitive decks play alongside yours, legal in
-  the format, with + Main / + Side buttons) and where the deck differs from the most similar
-  tournament lists (per 60 cards), plus the closest archetypes (found automatically by clustering
-  the decklists) and the typical cards of the closest one that your deck doesn't play.
+  Shows a deck analysis (synergy score, the closest archetype, found automatically by clustering
+  the decklists, with its tournament win rate and matchups), then the five biggest differences
+  from the most similar tournament lists ("Reduce power boost", "Increase dual lands") with the
+  cards to cut or add for each, then more cards competitive decks play alongside yours.
   Needs imported tournament data, see below and
   [docs/METAGAME.md](docs/METAGAME.md).
 

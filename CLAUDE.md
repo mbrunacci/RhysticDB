@@ -13,10 +13,10 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (112 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (128 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
-- Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes`.
+- Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes|winrates`.
   Re-run `archetypes --format X` after importing new data (deck ids change on re-import).
 - Notebook: edit `notebooks/build_metagame.py`, then `uv run python ../notebooks/build_metagame.py`
   writes `notebooks/metagame.ipynb` (committed without outputs: the nbstripout git filter in
@@ -37,7 +37,10 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   `importer.py` shared importer, `schema.py` meta_* tables, `__main__.py` CLI.
 - `analysis/` features (deck profiles), cooccurrence (NPMI synergy + suggestions), benchmark
   (similar decks, per-60 gap report), evaluate (hide-cards test), model (per-format cache),
-  archetypes (HDBSCAN variants merged into archetypes; `ArchetypeModel.match` places any deck).
+  archetypes (HDBSCAN variants merged into archetypes; `ArchetypeModel.match` places any deck),
+  winrates (Swiss only; Bradley-Terry archetype strength, shrunk matchups, month-adjusted card
+  effects within an archetype). `FormatModel.gap_actions` turns the 5 biggest gaps into
+  Reduce/Increase items with cards.
 - `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search).
 - `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions), search.
 
@@ -66,14 +69,15 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   Tables: meta_archetype_models, meta_archetypes, meta_deck_archetypes.
 
 ## Current task
-None in progress. Steps 1 (notebook) and 2 (archetypes) are done; next is step 3 (win rates).
+None in progress. Steps 1 to 3 are done (win rates 2026-12-09, plus the Suggestions tab rework:
+deck analysis, top 5 Reduce/Increase gaps with cards, cached per deck contents). Next is step 4.
 
 ## Agreed plan after that (in order)
 1. Done: notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
    popularity, synergy network, hide-cards results (84% recall@10 vs 21% popularity on modern),
    suggestions for an example deck. Add jupyter/plotting deps to the dev group.
 2. Done: archetypes: cluster decks automatically (no labels exist), usable in the app too.
-3. Win rates: archetype win rates + matchup table (Bradley-Terry), card win rates within an
+3. Done: win rates: archetype win rates + matchup table (Bradley-Terry), card win rates within an
    archetype with Bayesian shrinkage, Swiss rounds only, draws = half a win, confidence intervals.
    Remember the archive is 6 to 18 months old (bans since).
 4. Embeddings (item2vec + tag/text features) and tag-based suggestions for niche decks whose
