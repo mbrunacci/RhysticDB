@@ -44,12 +44,14 @@ class ImportStats:
     matches: int = 0
     unresolved: Counter = field(default_factory=Counter)
     unknown_sections: Counter = field(default_factory=Counter)
+    no_list: Counter = field(default_factory=Counter)  # why entries have no decklist
 
     def add(self, other: ImportStats) -> None:
         for name in ("events", "skipped_events", "decks", "decks_with_lists", "matches"):
             setattr(self, name, getattr(self, name) + getattr(other, name))
         self.unresolved.update(other.unresolved)
         self.unknown_sections.update(other.unknown_sections)
+        self.no_list.update(other.no_list)
 
 
 # Decklist parsing ------------------------------------------------------------
@@ -194,6 +196,8 @@ def import_tournament(
             deck_ids[key] = deck_id
             stats.decks += 1
             stats.decks_with_lists += int(bool(resolved))
+            if not resolved:
+                stats.no_list[p.get("no_list_reason") or "cards not recognised"] += 1
 
         for rnd in t.get("rounds") or []:
             label = str(rnd.get("round"))
@@ -216,10 +220,18 @@ def _take_list(p: dict, source: dict, stats: ImportStats) -> None:
     if p.get("entries"):
         return
     entries = cards_from_deckobj(source.get("deckObj") or {}, stats)
-    if not entries and isinstance(source.get("decklist"), str):
-        entries = cards_from_text(source["decklist"])
+    text = source.get("decklist")
+    if not entries and isinstance(text, str):
+        entries = cards_from_text(text)
     if entries:
         p["entries"] = entries
+        p.pop("no_list_reason", None)
+    elif isinstance(text, str) and text.strip().lower().startswith(("http://", "https://")):
+        p["no_list_reason"] = "only a link to a decklist site"
+    elif source.get("deckObj") or (isinstance(text, str) and text.strip()):
+        p["no_list_reason"] = "list in a format we don't read yet"
+    else:
+        p.setdefault("no_list_reason", "no list shared")
 
 
 def _match_row(table: dict, deck_ids: dict[str, int]):

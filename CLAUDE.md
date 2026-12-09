@@ -1,0 +1,69 @@
+# RhysticDB: notes for Claude
+
+Hobby project by Marco and friends: a web app + analysis toolkit for Magic: The Gathering,
+focused on **60-card constructed** (cube features are shelved for now). Long-term goal: help
+users build niche decks and make them as competitive as possible (synergy, power, card
+suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for details.
+
+## Writing style (user preference)
+- Never use em dashes in any text or file. Avoid `--` / `---` unless they are syntax.
+- Explain things plainly; Marco is comfortable with Python but new to some of this tooling.
+
+## Stack and commands (run from `backend/`, Windows + PowerShell, uv)
+- Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
+  frontend with ES modules (no build step), served by FastAPI.
+- `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
+- `uv run pytest` (112 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+  (line length 100).
+- Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
+- Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate`.
+- Secrets: `backend/.env` holds `RHYSTICDB_TOPDECK_API_KEY` (git-ignored). Never print or commit it.
+
+## Code map
+- `cards/repo.py` local card DB, name matching (`name_key`). `cards/tags.py` Scryfall Tagger
+  oracle tags with hierarchy (`tag_closure`), default-hidden non-functional families by tag id
+  (`DEFAULT_HIDDEN`, `SELF_ONLY`) and user hide/show prefs (`tag_prefs`).
+- `decks/` collections (decks/cubes): parser, formats + validation, stats (mana curve), service.
+- `meta/` tournament data: `topdeck.py` client, `decklistcache.py` archive importer,
+  `importer.py` shared importer, `schema.py` meta_* tables, `__main__.py` CLI.
+- `analysis/` features (deck profiles), cooccurrence (NPMI synergy + suggestions), benchmark
+  (similar decks, per-60 gap report), evaluate (hide-cards test), model (per-format cache).
+- `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search).
+- `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions), search.
+
+## Rules we follow
+- Scryfall: own User-Agent + Accept headers, rate limits (2/s search-type endpoints, 10/s
+  others), respect 429, use bulk data for anything heavy, cache 24 h, don't crop card images.
+- Tags: track by stable `id`, never by label (Scryfall tag docs); users can hide any tag.
+- TopDeck.gg: 5 searches/minute; show "Data provided by TopDeck.gg" with a link wherever shown.
+- MTGODecklistCache archive (github.com/Badaro/MTGODecklistCache): no licence file, so local
+  analysis only, never republish. It stopped in June 2025 (historical data).
+- SQLite files on this machine can't be written from a sandboxed/mounted shell; run DB commands
+  natively on Windows. Tests use a temp DB (see `tests/conftest.py`).
+
+## Data state (2026-12-09)
+- Cards 35,420, tags 4,609. Archive imported for modern (53,280 lists, 2024-07 to 2025-06) and
+  pioneer (24,687 lists). ~68k Swiss matches with both decklists (mostly melee.gg events;
+  MTGO archive rounds are playoffs only, flagged `is_playoff`). 2,496 draws.
+- TopDeck import ran (16 events, 146 entries) but produced **0 decklists**, and no archetype
+  labels anywhere. The request format is valid per TopDeck docs; likely causes: lists hidden
+  until the event ends / "Show Decks", or decklists are only URLs (e.g. Moxfield).
+
+## Current task
+Debug TopDeck decklists. Run
+`uv run python -m rhysticdb.meta import-topdeck --format modern --days 14 --save-raw`,
+read the "Entries without a usable decklist" summary and the raw JSON in `data/topdeck_raw/`,
+then adjust `cards_from_deckobj` / `cards_from_text` in `meta/importer.py`. If lists are only
+Moxfield links, don't scrape Moxfield (no public API); accept fewer TopDeck lists.
+
+## Agreed plan after that (in order)
+1. Notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
+   popularity, synergy network, hide-cards results (84% recall@10 vs 21% popularity on modern),
+   suggestions for an example deck. Add jupyter/plotting deps to the dev group.
+2. Archetypes: cluster decks automatically (no labels exist), usable in the app too.
+3. Win rates: archetype win rates + matchup table (Bradley-Terry), card win rates within an
+   archetype with Bayesian shrinkage, Swiss rounds only, draws = half a win, confidence intervals.
+   Remember the archive is 6 to 18 months old (bans since).
+4. Embeddings (item2vec + tag/text features) and tag-based suggestions for niche decks whose
+   cards never appear in tournament decks; judge every change with the hide-cards test.
+Shelved: cube features. Later ideas: combo finder, card/archetype pages, consistency rating.

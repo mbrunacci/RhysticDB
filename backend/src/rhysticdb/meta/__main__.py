@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -47,7 +48,9 @@ def _connect():
 # import-topdeck --------------------------------------------------------------
 
 
-async def _import_topdeck(fmt: str, days: int, chunk_days: int, min_players: int | None) -> int:
+async def _import_topdeck(
+    fmt: str, days: int, chunk_days: int, min_players: int | None, save_raw: bool = False
+) -> int:
     key = MetaSettings().topdeck_api_key
     if not key:
         print(
@@ -74,6 +77,12 @@ async def _import_topdeck(fmt: str, days: int, chunk_days: int, min_players: int
         async with TopDeckClient(key) as client:
             for a, b in windows:
                 tournaments = await client.search(fmt, a, b, participant_min=min_players)
+                if save_raw:
+                    raw_dir = settings.data_dir / "topdeck_raw"
+                    raw_dir.mkdir(parents=True, exist_ok=True)
+                    raw = raw_dir / f"{fmt}-{a:%Y%m%d}-{b:%Y%m%d}.json"
+                    raw.write_text(json.dumps(tournaments, indent=1), encoding="utf-8")
+                    print(f"  saved raw response to {raw}")
                 for t in tournaments:
                     total.add(import_tournament(conn, t, name_cache=names))
                 print(
@@ -88,6 +97,9 @@ async def _import_topdeck(fmt: str, days: int, chunk_days: int, min_players: int
     )
     if total.skipped_events:
         print(f"Skipped {total.skipped_events} events in other formats.")
+    if total.no_list:
+        why = ", ".join(f"{reason}: {n}" for reason, n in total.no_list.most_common())
+        print(f"Entries without a usable decklist: {why}")
     if total.unresolved:
         top = ", ".join(f"{n} ({c})" for n, c in total.unresolved.most_common(10))
         print(f"Card names we couldn't match ({len(total.unresolved)} distinct): {top}")
@@ -243,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--days", type=int, default=30, help="how far back (default 30)")
     imp.add_argument("--chunk-days", type=int, default=7, help="days per request (default 7)")
     imp.add_argument("--min-players", type=int, default=None, help="skip smaller events")
+    imp.add_argument(
+        "--save-raw", action="store_true", help="also save TopDeck's raw JSON in data/"
+    )
     arc = sub.add_parser("import-archive", help="import the MTGODecklistCache archive (no key)")
     arc.add_argument("--format", default="modern", choices=sorted(FORMATS))
     arc.add_argument("--since", default="2024-07-01", help="YYYY-MM-DD (default 2024-07-01)")
@@ -261,7 +276,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "import-topdeck":
             return asyncio.run(
-                _import_topdeck(args.format, args.days, args.chunk_days, args.min_players)
+                _import_topdeck(
+                    args.format, args.days, args.chunk_days, args.min_players, args.save_raw
+                )
             )
         if args.command == "import-archive":
             return _import_archive(args.format, args.since, args.old_mtgo, args.no_download)

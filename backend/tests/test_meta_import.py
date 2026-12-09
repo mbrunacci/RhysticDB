@@ -42,6 +42,7 @@ def test_import_tournament(mconn):
     stats = import_tournament(mconn, tournament())
     assert (stats.events, stats.decks, stats.decks_with_lists, stats.matches) == (1, 4, 3, 4)
     assert stats.unresolved == {"Not A Real Card": 1}
+    assert stats.no_list == {"only a link to a decklist site": 1}  # Cara
 
     event = mconn.execute("SELECT * FROM meta_events").fetchone()
     assert event["format"] == "modern" and event["source_id"] == TID and event["players"] == 4
