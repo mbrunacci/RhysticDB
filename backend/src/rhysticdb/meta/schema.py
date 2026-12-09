@@ -62,6 +62,36 @@ CREATE TABLE IF NOT EXISTS meta_matches (
     games_b    INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_meta_matches_event ON meta_matches(event_id);
+
+-- Archetypes found by clustering a format's decklists (analysis/archetypes.py).
+-- Rebuilt as a whole per format, so ids change on every rebuild.
+CREATE TABLE IF NOT EXISTS meta_archetype_models (
+    format    TEXT PRIMARY KEY,
+    built_at  TEXT NOT NULL,
+    decks     INTEGER NOT NULL,          -- decklists clustered
+    params    TEXT NOT NULL,             -- JSON: clustering settings
+    idf       TEXT NOT NULL              -- JSON {oracle_id: idf}, to place new decks
+);
+
+CREATE TABLE IF NOT EXISTS meta_archetypes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    format         TEXT NOT NULL REFERENCES meta_archetype_models(format) ON DELETE CASCADE,
+    label          TEXT NOT NULL,        -- e.g. "Izzet: Arclight Phoenix, Treasure Cruise"
+    colors         TEXT NOT NULL,        -- e.g. "UR", "" for colourless
+    decks          INTEGER NOT NULL,
+    share          REAL NOT NULL,        -- of the format's clustered decklists
+    min_similarity REAL NOT NULL,        -- low percentile of its members' similarity
+    signature      TEXT NOT NULL,        -- JSON [{oracle_id, share, overall}], most typical first
+    centroid       TEXT NOT NULL         -- JSON {oracle_id: weight}, unit length
+);
+CREATE INDEX IF NOT EXISTS idx_meta_archetypes_format ON meta_archetypes(format);
+
+CREATE TABLE IF NOT EXISTS meta_deck_archetypes (
+    deck_id      INTEGER PRIMARY KEY REFERENCES meta_decks(id) ON DELETE CASCADE,
+    archetype_id INTEGER NOT NULL REFERENCES meta_archetypes(id) ON DELETE CASCADE,
+    similarity   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meta_deck_archetypes ON meta_deck_archetypes(archetype_id);
 """
 
 

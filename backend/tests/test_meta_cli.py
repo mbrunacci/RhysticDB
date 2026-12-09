@@ -86,6 +86,15 @@ def test_evaluate_needs_enough_decks(filled_db, capsys):
     assert "cooccurrence" in capsys.readouterr().out
 
 
+def test_archetypes(filled_db, capsys):
+    assert main(["archetypes", "--format", "legacy", "--min-cluster-size", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "2 archetypes" in out and "0.0% left as other" in out
+    assert "Mono-Red: Lightning Bolt" in out
+    assert main(["archetypes", "--format", "modern"]) == 1  # no modern decks
+    assert "No archetypes found" in capsys.readouterr().out
+
+
 @respx.mock
 def test_import_topdeck(monkeypatch, capsys):
     monkeypatch.setenv("RHYSTICDB_TOPDECK_API_KEY", "k")

@@ -81,6 +81,9 @@ Done (whiteboard steps 1 to 3):
 - [x] Comparison with the most similar tournament lists (profile = curve, lands, tag counts).
 - [x] Hide-cards test vs. a popularity baseline. Modern, 53k decks: 84% recall@10 vs 21%.
 - [x] Suggestions tab in the web app, model cached per format.
+- [x] Metagame notebook (`notebooks/metagame.ipynb`).
+- [x] Archetypes by clustering decklists (no source labels them); closest archetypes and their
+  missing typical cards in the Suggestions tab. See docs/METAGAME.md.
 
 Next (whiteboard step 4 onwards):
 - Tag-based suggestions for niche decks whose cards never show up in tournament decks

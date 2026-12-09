@@ -62,3 +62,24 @@ def test_empty_deck_and_missing_deck(client):
     r = client.get(f"/api/collections/{deck['id']}/suggestions").json()
     assert r["available"] and r["empty"]
     assert client.get("/api/collections/999/suggestions").status_code == 404
+
+
+def test_archetypes_endpoint(client):
+    r = client.get("/api/meta/legacy/archetypes").json()
+    assert r == {"format": "legacy", "built_at": None, "archetypes": []}
+    assert client.get("/api/meta/nonsense/archetypes").status_code == 404
+
+    from rhysticdb import db
+    from rhysticdb.analysis import archetypes as arch
+    from rhysticdb.config import settings
+
+    conn = db.connect(settings.db_path)
+    params = arch.Params(min_card_decks=1, min_cluster_size=5, min_samples=3)
+    arch.save(conn, arch.build(conn, "legacy", params))
+    conn.close()
+    r = client.get("/api/meta/legacy/archetypes").json()
+    assert r["decks"] == 30 and len(r["archetypes"]) == 2 and r["other"] == 0
+    assert {c["name"] for a in r["archetypes"] for c in a["cards"]} >= {"Lightning Bolt"}
+    deck = make_deck(client)
+    s = client.get(f"/api/collections/{deck['id']}/suggestions").json()
+    assert s["archetypes"][0]["fits"] and "Lightning Bolt" in s["archetypes"][0]["label"]

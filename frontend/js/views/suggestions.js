@@ -79,6 +79,41 @@ export async function renderSuggestions(panel, collection, apply) {
     )
     .join("");
 
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const arch = r.archetypes || [];
+  const best = arch[0];
+  const archRows = arch
+    .map((a, i) => {
+      const played = a.cards.filter((c) => c.in_deck).length;
+      const fit = a.fits
+        ? `<span class="chip strong" title="As similar as the archetype's own decks">fits</span>`
+        : i === 0 ? `<span class="chip" title="Closest, but less similar than most of its decks">loose match</span>` : "";
+      return `<tr>
+        <td>${esc(a.label)} ${fit}</td>
+        <td class="num">${pct(a.similarity)}</td>
+        <td class="num">${(a.share * 100).toFixed(1)}% <span class="muted small">(${a.decks.toLocaleString()})</span></td>
+        <td class="num">${played} of ${a.cards.length}</td>
+      </tr>`;
+    })
+    .join("");
+  const missing = best ? best.cards.filter((c) => !c.in_deck && c.share >= 0.5) : [];
+  const missingList = missing
+    .map(
+      (c) => `<li data-oid="${esc(c.oracle_id)}"><span>${esc(c.name)}</span> <span class="muted small">in ${pct(c.share)} of its decks</span>
+        <span class="spacer"></span>${addButtons}</li>`,
+    )
+    .join("");
+  const archSection = arch.length
+    ? `<h3>Closest archetypes</h3>
+      <p class="muted small">Archetypes are groups of tournament decks that play mostly the same cards, found automatically from the decklists (no source labels them). Similarity compares card choices, weighting rare cards more than staples.</p>
+      <table class="data cmp arch">
+        <thead><tr><th>Archetype</th><th>Similarity</th><th>Share of decks</th><th>Its typical cards you play</th></tr></thead>
+        <tbody>${archRows}</tbody>
+      </table>
+      ${best && !best.fits ? `<p class="small">Your deck isn't much like any tournament archetype (closest: ${pct(best.similarity)} similar), which is normal for a niche deck. The cards below are what the nearest one plays.</p>` : ""}
+      ${missing.length ? `<p class="small">Cards most <strong>${esc(best.label)}</strong> decks play that yours doesn't:</p><ul class="arch-missing" id="arch-missing">${missingList}</ul>` : ""}`
+    : `<p class="muted small">No archetypes for ${esc(formatName(r.format))} yet. In <code>backend/</code> run <code>uv run python -m rhysticdb.meta archetypes --format ${esc(r.format)}</code> to find them.</p>`;
+
   const syn = r.synergy;
   const credits = r.sources
     .map((s) => `${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)} (${s.events} events, ${esc(s.first || "?")} to ${esc(s.last || "?")})`)
@@ -91,6 +126,7 @@ export async function renderSuggestions(panel, collection, apply) {
       <div class="tile-stat" title="Average normalised pointwise mutual information of the deck's card pairs, from -1 to 1"><div class="tile-value">${syn.synergy == null ? "n/a" : syn.synergy.toFixed(2)}</div><div class="tile-label">synergy: ${synergyWords(syn.synergy)}</div></div>
       <div class="tile-stat"><div class="tile-value">${Math.round(syn.coverage * 100)}%</div><div class="tile-label">of card pairs seen in tournament decks</div></div>
     </div>
+    ${archSection}
     ${r.unplayed.length ? `<p class="muted small">No tournament deck plays ${r.unplayed.map((c) => esc(c.name)).join(", ")}, so they don't steer the suggestions. That's normal for niche picks.</p>` : ""}
     <h3>Suggested cards</h3>
     <p class="muted small">Cards that competitive decks play most often together with yours, legal in ${esc(formatName(r.format))}. "Fit" is their average synergy with your cards.</p>
@@ -104,21 +140,29 @@ export async function renderSuggestions(panel, collection, apply) {
     <p class="muted small">Decklists: ${credits}. Data provided by these sources; tags from Scryfall Tagger.</p>`;
 
   bindPicker();
+  async function addCard(oid, board) {
+    try {
+      const res = await api(`/api/collections/${collection.id}/cards`, {
+        method: "POST",
+        body: { oracle_id: oid, board, quantity: 1 },
+      });
+      toast(`Added ${res.added.name}`);
+      apply(res.collection); // re-renders the page, which refreshes the suggestions
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+  panel.querySelector("#arch-missing")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-add]");
+    const row = e.target.closest("[data-oid]");
+    if (btn && row) addCard(row.dataset.oid, btn.dataset.add);
+  });
   panel.querySelector("#sugg-grid")?.addEventListener("click", async (e) => {
     const tile = e.target.closest("[data-oid]");
     if (!tile) return;
     const btn = e.target.closest("[data-add]");
     if (btn) {
-      try {
-        const res = await api(`/api/collections/${collection.id}/cards`, {
-          method: "POST",
-          body: { oracle_id: tile.dataset.oid, board: btn.dataset.add, quantity: 1 },
-        });
-        toast(`Added ${res.added.name}`);
-        apply(res.collection); // re-renders the page, which refreshes the suggestions
-      } catch (err) {
-        toast(err.message, "error");
-      }
+      await addCard(tile.dataset.oid, btn.dataset.add);
     } else if (e.target.closest("[data-details]")) {
       const s = r.suggestions.find((x) => x.oracle_id === tile.dataset.oid);
       const card = collection.cards.find((c) => c.oracle_id === s.oracle_id);

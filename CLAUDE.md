@@ -16,7 +16,8 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - `uv run pytest` (112 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
-- Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate`.
+- Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes`.
+  Re-run `archetypes --format X` after importing new data (deck ids change on re-import).
 - Notebook: edit `notebooks/build_metagame.py`, then `uv run python ../notebooks/build_metagame.py`
   writes `notebooks/metagame.ipynb` (committed without outputs). Run it with
   `uv run jupyter lab ../notebooks/metagame.ipynb`, or execute into the git-ignored
@@ -34,7 +35,8 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - `meta/` tournament data: `topdeck.py` client, `decklistcache.py` archive importer,
   `importer.py` shared importer, `schema.py` meta_* tables, `__main__.py` CLI.
 - `analysis/` features (deck profiles), cooccurrence (NPMI synergy + suggestions), benchmark
-  (similar decks, per-60 gap report), evaluate (hide-cards test), model (per-format cache).
+  (similar decks, per-60 gap report), evaluate (hide-cards test), model (per-format cache),
+  archetypes (HDBSCAN variants merged into archetypes; `ArchetypeModel.match` places any deck).
 - `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search).
 - `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions), search.
 
@@ -58,16 +60,18 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   both `decklist` text and `deckObj` (+ a non-card `metadata` section we skip). TopDeck is mainly
   cEDH (EDH: ~1/3 of players share lists). No archetype labels anywhere.
 
+- Archetypes built 2026-12-09: modern 39 (7.8% of lists fit none), pioneer 46 (5.1%). Names are
+  colours + two most typical spells; colourless decks (Tron) get their few coloured spells' colour.
+  Tables: meta_archetype_models, meta_archetypes, meta_deck_archetypes.
+
 ## Current task
-None in progress. Plan step 1 (metagame notebook) is done; next is step 2 (archetypes). The
-notebook's Louvain communities on the synergy network already find ~7 modern groups and are a
-possible starting point.
+None in progress. Steps 1 (notebook) and 2 (archetypes) are done; next is step 3 (win rates).
 
 ## Agreed plan after that (in order)
 1. Done: notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
    popularity, synergy network, hide-cards results (84% recall@10 vs 21% popularity on modern),
    suggestions for an example deck. Add jupyter/plotting deps to the dev group.
-2. Archetypes: cluster decks automatically (no labels exist), usable in the app too.
+2. Done: archetypes: cluster decks automatically (no labels exist), usable in the app too.
 3. Win rates: archetype win rates + matchup table (Bradley-Terry), card win rates within an
    archetype with Bayesian shrinkage, Swiss rounds only, draws = half a win, confidence intervals.
    Remember the archive is 6 to 18 months old (bans since).

@@ -5,6 +5,7 @@
   uv run python -m rhysticdb.meta status
   uv run python -m rhysticdb.meta suggest --collection 3
   uv run python -m rhysticdb.meta evaluate --format modern
+  uv run python -m rhysticdb.meta archetypes --format modern
 
 The TopDeck API key goes in backend/.env as RHYSTICDB_TOPDECK_API_KEY=... (git-ignored).
 """
@@ -16,12 +17,14 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rhysticdb import db
+from rhysticdb.analysis import archetypes as arch
 from rhysticdb.analysis.evaluate import hide_cards_test
 from rhysticdb.analysis.features import CardFeatures
 from rhysticdb.analysis.model import FormatModel
@@ -219,6 +222,40 @@ def _suggest(collection_id: int, fmt: str | None, top: int) -> int:
     return 0
 
 
+# archetypes ------------------------------------------------------------------
+
+
+def _archetypes(fmt: str, merge_distance: float, min_cluster_size: int | None, show: int) -> int:
+    conn = _connect()
+    try:
+        start = time.monotonic()
+        params = arch.Params(merge_distance=merge_distance, min_cluster_size=min_cluster_size)
+        print(f"Clustering {fmt} decklists (about a minute for 50k decks)...")
+        result = arch.build(conn, fmt, params)
+        if not result.archetypes:
+            print(f"No archetypes found in {result.decks} {fmt} decklists; import more first.")
+            return 1
+        arch.save(conn, result)
+        feats = CardFeatures(conn, {s["oracle_id"] for a in result.archetypes
+                                    for s in a.signature})  # fmt: skip
+    finally:
+        conn.close()
+    other = 1 - len(result.members) / result.decks
+    print(
+        f"{len(result.archetypes)} archetypes (merged from {result.variants} variants) in "
+        f"{result.decks:,} decklists, {other:.1%} left as other, {time.monotonic() - start:.0f}s\n"
+    )
+    print(f"{'share':>6} {'decks':>6}  archetype")
+    for a in result.archetypes[:show]:
+        named = set(arch.label_cards([s["oracle_id"] for s in a.signature], feats))
+        also = [s["oracle_id"] for s in a.signature if s["oracle_id"] not in named][:3]
+        cards = ", ".join(feats.name(c) for c in also)
+        print(f"{a.share:>6.1%} {a.decks:>6}  {a.label}  (also {cards})")
+    if len(result.archetypes) > show:
+        print(f"... and {len(result.archetypes) - show} more (--show to list them)")
+    return 0
+
+
 # evaluate --------------------------------------------------------------------
 
 
@@ -272,6 +309,14 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--format", default="modern")
     ev.add_argument("--hide", type=int, default=3)
     ev.add_argument("--max-test", type=int, default=2000, help="test decks to use (default 2000)")
+    ar = sub.add_parser("archetypes", help="find archetypes by clustering decklists")
+    ar.add_argument("--format", default="modern", choices=sorted(FORMATS))
+    ar.add_argument(
+        "--merge-distance", type=float, default=0.5,
+        help="merge variants closer than this (0 to 1, default 0.5; lower = more archetypes)",
+    )  # fmt: skip
+    ar.add_argument("--min-cluster-size", type=int, default=None, help="default: 0.25%% of decks")
+    ar.add_argument("--show", type=int, default=30, help="archetypes to list (default 30)")
     args = parser.parse_args(argv)
     try:
         if args.command == "import-topdeck":
@@ -286,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
             return _status()
         if args.command == "suggest":
             return _suggest(args.collection, args.format, args.top)
+        if args.command == "archetypes":
+            return _archetypes(args.format, args.merge_distance, args.min_cluster_size, args.show)
         return _evaluate(args.format, args.hide, args.max_test)
     except TopDeckError as e:
         print(f"Error: {e}", file=sys.stderr)

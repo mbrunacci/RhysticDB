@@ -76,7 +76,9 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
 - **Suggestions** tab: compares the deck with tens of thousands of real tournament decklists.
   Shows a synergy score, suggested cards (cards competitive decks play alongside yours, legal in
   the format, with + Main / + Side buttons) and where the deck differs from the most similar
-  tournament lists (per 60 cards). Needs imported tournament data, see below and
+  tournament lists (per 60 cards), plus the closest archetypes (found automatically by clustering
+  the decklists) and the typical cards of the closest one that your deck doesn't play.
+  Needs imported tournament data, see below and
   [docs/METAGAME.md](docs/METAGAME.md).
 
 Download Scryfall's card database (bulk data) into `data/scryfall/`:

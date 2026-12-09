@@ -45,6 +45,7 @@ uv run python -m rhysticdb.meta import-topdeck --format modern --days 60
 uv run python -m rhysticdb.meta status
 uv run python -m rhysticdb.meta suggest --collection 3      # 3 = the deck id in the URL, #/c/3
 uv run python -m rhysticdb.meta evaluate --format modern
+uv run python -m rhysticdb.meta archetypes --format modern
 ```
 
 - **import-topdeck** fetches completed tournaments in weekly chunks. TopDeck allows 5 searches
@@ -63,6 +64,32 @@ uv run python -m rhysticdb.meta evaluate --format modern
 - **evaluate** runs the hide-cards test (on up to 2,000 test decks, `--max-test` to change): hide 3 cards from real decks and check whether the
   suggestions find them, against a "most popular cards" baseline. Any change to the
   recommender should improve these numbers.
+
+- **archetypes** groups the format's decklists into archetypes and stores them (about 45 s
+  for pioneer, 2.5 min for modern). Run it again after importing new data. Options:
+  `--merge-distance` (default 0.5; lower gives more, finer archetypes), `--min-cluster-size`.
+
+## Archetypes
+
+No source labels decks with archetypes, so `analysis/archetypes.py` finds them:
+
+1. Each deck becomes a vector of its cards: copies (log scale) times how rare the card is
+   (IDF), so staples like fetch lands count little. Basic lands are left out.
+2. HDBSCAN finds dense groups of near-identical decks ("variants": pioneer has about 114) and
+   leaves decks that fit nowhere unlabelled.
+3. Variants close to each other are merged into archetypes (pioneer 46, modern 39).
+4. Unlabelled decks join their nearest archetype when they are similar enough (cosine 0.5, or
+   as similar as the archetype's own least typical decks). The rest stay "other" (5 to 8%).
+
+Names are the archetype's colours plus its two most typical spells, for example
+"Izzet: Arclight Phoenix, Opt". They come from the data only, so colourless decks such as Tron
+take the colour of their few coloured spells. Archetype ids change on every rebuild.
+
+In the app, the Suggestions tab shows the three closest archetypes (similarity 0 to 100%, and
+"fits" when the deck is as similar as the archetype's own decks), plus the cards most decks of
+the closest archetype play that yours doesn't. A niche deck full of cards no tournament deck
+plays will be far from every archetype, which is the honest answer. `GET /api/meta/{format}/archetypes`
+lists a format's archetypes.
 
 ## Results on real data (Modern, July 2024 to June 2025)
 
@@ -124,6 +151,7 @@ import reports many decks without lists, look at one raw response and adjust
 | `analysis/cooccurrence.py` | NPMI synergy, deck synergy score, card suggestions |
 | `analysis/benchmark.py` | nearest similar decks and the gap report |
 | `analysis/evaluate.py` | the hide-cards test |
+| `analysis/archetypes.py` | clustering into archetypes, naming, placing a deck among them |
 | `analysis/model.py` | per-format model built once and cached; `analyse()` for the API |
 | `api/analysis.py` | `/api/collections/{id}/suggestions`, `/api/meta/status`, start-up warm-up |
 | `frontend/js/views/suggestions.js` | the Suggestions tab |

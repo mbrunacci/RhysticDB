@@ -42,6 +42,32 @@ def meta_status(conn: sqlite3.Connection = Conn) -> list[dict]:
     return [{**r, "name": FORMATS.get(r["format"], r["format"])} for r in summary(conn)]
 
 
+@router.get("/meta/{fmt}/archetypes")
+def archetypes(fmt: str, conn: sqlite3.Connection = Conn) -> dict:
+    """The format's archetypes (found by clustering decklists), most played first."""
+    if fmt not in FORMATS:
+        raise HTTPException(404, f"Unknown format {fmt!r}")
+    model = CACHE.get(conn, fmt)
+    if not model.archetypes:
+        return {"format": fmt, "built_at": None, "archetypes": []}
+    clustered = sum(a.decks for a in model.archetypes.archetypes)
+    return {
+        "format": fmt,
+        "built_at": model.archetypes.built_at,
+        "decks": len(model.decks),
+        "other": round(1 - clustered / len(model.decks), 4) if model.decks else None,
+        "archetypes": [
+            {
+                "id": a.id, "label": a.label, "colors": a.colors, "decks": a.decks,
+                "share": a.share,
+                "cards": [{"name": model.feats.name(s["oracle_id"]), "share": s["share"]}
+                          for s in a.signature],
+            }
+            for a in model.archetypes.archetypes
+        ],
+    }  # fmt: skip
+
+
 @router.get("/collections/{collection_id}/suggestions")
 def suggestions(
     collection_id: int,

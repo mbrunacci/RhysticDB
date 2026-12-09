@@ -190,3 +190,6 @@ table.cmp { width: 100%; max-width: 760px; }
 .cmp td, .cmp th { text-align: left; }
 .cmp td.num, .cmp th:nth-child(2), .cmp th:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
 .cmp tr.off td:first-child { font-weight: 600; }
+table.arch td:nth-child(4), table.arch th:nth-child(4) { text-align: right; }
+.arch-missing { list-style: none; padding: 0; margin: 0.3rem 0 1rem; max-width: 760px; }
+.arch-missing li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; border-bottom: 1px solid var(--border); }

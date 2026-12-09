@@ -22,8 +22,9 @@ A visual tour of the tournament data and what the recommender does with it:
 2. Card play rates over time (the metagame shifting)
 3. The most played cards
 4. Synergy network: which cards are played together
-5. The hide-cards test: how good are the suggestions?
-6. Suggestions for one of your decks
+5. Archetypes: the metagame over time
+6. The hide-cards test: how good are the suggestions?
+7. Suggestions for one of your decks
 
 **Run it** from `backend/` with `uv run jupyter lab ../notebooks/metagame.ipynb`.
 To use another Jupyter (VS Code, a global install), register the project environment as a
@@ -49,6 +50,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 
 from rhysticdb import db
+from rhysticdb.analysis.archetypes import ArchetypeModel
 from rhysticdb.analysis.cooccurrence import CoOccurrence
 from rhysticdb.analysis.evaluate import hide_cards_test
 from rhysticdb.analysis.features import CardFeatures
@@ -301,7 +303,64 @@ pd.DataFrame(
       "members": ", ".join(feats.name(n) for n in sorted(g, key=lambda n: -cooc.count[n])[:8])}
      for g in groups]
 )"""),
-    md("""## 5. The hide-cards test
+    md("""## 5. Archetypes: the metagame over time
+
+Archetypes are groups of decks that play mostly the same cards, found by clustering the
+decklists (see `analysis/archetypes.py`). Build them first, from `backend/`:
+`uv run python -m rhysticdb.meta archetypes --format modern`. Names are the archetype's colours
+and its two most typical spells, so they won't match community names exactly. Below: the share
+of decklists in the biggest archetypes per month (months with few lists left out), then the
+full list."""),
+    code("""TOP_ARCHETYPES = 7  # the rest are grouped as "everything else"
+
+archetype_model = ArchetypeModel.load(conn, FORMAT)
+if archetype_model is None:
+    print(f"No archetypes yet: run `uv run python -m rhysticdb.meta archetypes --format {FORMAT}`")
+else:
+    monthly_arch = pd.read_sql_query(
+        \"\"\"SELECT substr(e.start_date, 1, 7) AS month, da.archetype_id, COUNT(*) AS decks
+           FROM meta_events e
+           JOIN meta_decks d ON d.event_id = e.id AND d.has_list = 1
+           LEFT JOIN meta_deck_archetypes da ON da.deck_id = d.id
+           WHERE e.format = ? GROUP BY 1, 2\"\"\",
+        conn, params=(FORMAT,),
+    )
+    monthly_arch = monthly_arch[monthly_arch["month"].isin(good_months)]
+    biggest = [a.id for a in archetype_model.archetypes[:TOP_ARCHETYPES]]
+    labels = {a.id: a.label for a in archetype_model.archetypes}
+    monthly_arch["group"] = monthly_arch["archetype_id"].map(
+        lambda a: labels[a] if a in biggest else "everything else")
+    arch_share = (
+        monthly_arch.pivot_table(index="month", columns="group", values="decks", aggfunc="sum")
+        .fillna(0)
+    )
+    arch_share = arch_share.div(arch_share.sum(axis=1), axis=0)
+    arch_share.index = pd.to_datetime(arch_share.index)
+
+    fig = go.Figure()
+    for i, group in enumerate([labels[a] for a in biggest] + ["everything else"]):
+        color = OTHER if group == "everything else" else SERIES[i]
+        fig.add_scatter(
+            x=arch_share.index, y=arch_share[group], name=group, stackgroup="one",
+            mode="lines", line=dict(width=0.5, color="white"), fillcolor=color,
+            hovertemplate=f"{group}<br>%{{x|%b %Y}}: %{{y:.0%}}<extra></extra>",
+        )
+    fig.update_layout(title=f"{FORMAT.title()} metagame by archetype", yaxis_tickformat=".0%",
+                      yaxis=dict(range=[0, 1], title="share of decklists"), hovermode="x unified",
+                      legend=dict(orientation="v", x=1.01, y=1, yanchor="top"),
+                      height=480, margin=dict(r=330))
+    fig.show()
+
+    clustered = sum(a.decks for a in archetype_model.archetypes)
+    print(f"{len(archetype_model.archetypes)} archetypes, built {archetype_model.built_at}; "
+          f"{1 - clustered / len(decks):.1%} of decklists fit none of them")
+    pd.DataFrame(
+        [{"archetype": a.label, "decks": a.decks, "share": f"{a.share:.1%}",
+          "typical cards": ", ".join(f"{feats.name(s['oracle_id'])} ({s['share']:.0%})"
+                                     for s in a.signature[:6])}
+         for a in archetype_model.archetypes]
+    )"""),
+    md("""## 6. The hide-cards test
 
 How we judge the recommender: take real decks the model has not seen, hide 3 non-land cards,
 and check whether the suggestions find them. *recall@10* is the share of hidden cards found
@@ -324,7 +383,7 @@ fig.update_layout(
 )
 fig.show()
 pd.DataFrame({labels[m]: result[m] for m in ("cooccurrence", "popularity")}).T"""),
-    md("""## 6. Suggestions for one of your decks
+    md("""## 7. Suggestions for one of your decks
 
 The same analysis as the Suggestions tab in the app, for the deck `EXAMPLE_DECK_ID`, in its
 own format (or `FORMAT` if it has none)."""),
@@ -345,6 +404,11 @@ if syn["synergy"] is not None:
           f"{syn['coverage']:.0%} of card pairs")
 if analysis["unplayed"]:
     print("Not in any tournament deck:", ", ".join(c["name"] for c in analysis["unplayed"]))
+for a in analysis["archetypes"]:
+    played = sum(c["in_deck"] for c in a["cards"])
+    print(f"Archetype {a['label']}: {a['similarity']:.0%} similar "
+          f"({'fits' if a['fits'] else 'loose'}), "
+          f"plays {played} of its {len(a['cards'])} typical cards")
 
 sugg = pd.DataFrame(analysis["suggestions"])
 sugg["why"] = sugg["because"].map(lambda b: ", ".join(f"{x['name']} ({x['npmi']:+.2f})" for x in b))

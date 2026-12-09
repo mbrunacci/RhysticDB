@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from rhysticdb.analysis.archetypes import ArchetypeModel
 from rhysticdb.analysis.benchmark import ProfileIndex, gap_report
 from rhysticdb.analysis.cooccurrence import CoOccurrence
 from rhysticdb.analysis.features import CardFeatures, Deck
@@ -28,6 +29,7 @@ class FormatModel:
     index: ProfileIndex
     built_in: float
     data_key: tuple
+    archetypes: ArchetypeModel | None = None
 
     @classmethod
     def build(cls, conn: sqlite3.Connection, fmt: str) -> FormatModel:
@@ -37,7 +39,10 @@ class FormatModel:
         feats = CardFeatures(conn, {c for d in decks.values() for c in d})
         cooc = CoOccurrence(d.keys() for d in decks.values())
         index = ProfileIndex(decks, feats)
-        return cls(fmt, decks, feats, cooc, index, time.monotonic() - start, key)
+        archetypes = ArchetypeModel.load(conn, fmt)
+        if archetypes:  # names of the cards that describe each archetype
+            feats.add(conn, {s["oracle_id"] for a in archetypes.archetypes for s in a.signature})
+        return cls(fmt, decks, feats, cooc, index, time.monotonic() - start, key, archetypes)
 
     def analyse(self, conn: sqlite3.Connection, deck: Deck, top: int = 20) -> dict:
         """Synergy, suggested cards and the comparison with similar decks."""
@@ -78,7 +83,36 @@ class FormatModel:
                 for s in suggestions
             ],
             "comparison": gap_report(deck, self.index, self.feats),
+            "archetypes": self.closest_archetypes(deck),
         }
+
+    def closest_archetypes(self, deck: Deck, top: int = 3) -> list[dict]:
+        """The archetypes most like the deck, and which of their typical cards it plays."""
+        if not self.archetypes:
+            return []
+        out = []
+        for a, sim in self.archetypes.match(deck, top=top):
+            out.append(
+                {
+                    "id": a.id,
+                    "label": a.label,
+                    "colors": a.colors,
+                    "similarity": sim,
+                    "fits": sim >= a.min_similarity,
+                    "decks": a.decks,
+                    "share": a.share,
+                    "cards": [
+                        {
+                            "oracle_id": s["oracle_id"],
+                            "name": self.feats.name(s["oracle_id"]),
+                            "share": s["share"],
+                            "in_deck": s["oracle_id"] in deck,
+                        }
+                        for s in a.signature
+                    ],  # fmt: skip
+                }
+            )
+        return out
 
 
 def data_key(conn: sqlite3.Connection, fmt: str) -> tuple:
@@ -87,7 +121,10 @@ def data_key(conn: sqlite3.Connection, fmt: str) -> tuple:
         "SELECT COUNT(*), MAX(id), MAX(imported_at) FROM meta_events WHERE format = ?", (fmt,)
     ).fetchone()
     hidden = conn.execute("SELECT COUNT(*), SUM(length(id)) FROM tags WHERE hidden = 1").fetchone()
-    return tuple(events) + tuple(hidden)
+    archetypes = conn.execute(
+        "SELECT built_at FROM meta_archetype_models WHERE format = ?", (fmt,)
+    ).fetchone()
+    return tuple(events) + tuple(hidden) + (archetypes[0] if archetypes else None,)
 
 
 class ModelCache:
