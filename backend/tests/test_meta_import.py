@@ -24,7 +24,9 @@ def mconn(conn):
 def test_deckobj_shapes_and_unknown_sections():
     stats = ImportStats()
     obj = {"Mainboard": {"A": {"count": 4}, "B": 2}, "Sideboard": [{"name": "C", "count": 1}],
-           "Tokens": {"T": 1}, "Commanders": {}}  # fmt: skip
+           "Tokens": {"T": 1}, "Commanders": {},
+           "metadata": {"game": "Magic: The Gathering", "format": "Modern",
+                        "importedFrom": "https://moxfield.com/decks/x"}}  # fmt: skip
     assert cards_from_deckobj(obj, stats) == [("A", 4, "main"), ("B", 2, "main"), ("C", 1, "side")]
     assert stats.unknown_sections == {"Tokens": 1}
 

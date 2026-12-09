@@ -32,6 +32,9 @@ SECTION_BOARDS = {
     "sideboard": "side",
     "side": "side",
 }
+# deckObj keys that hold information about the deck, not cards (e.g. TopDeck's "metadata":
+# {"game", "format", "importedFrom"}). Skipped without being reported as unknown.
+NON_CARD_SECTIONS = {"metadata"}
 TILDE_HEADER = re.compile(r"^\s*~~\s*(.*?)\s*~~\s*$", re.M)
 
 
@@ -61,7 +64,10 @@ def cards_from_deckobj(obj: dict, stats: ImportStats | None = None) -> list[tupl
     """[(name, quantity, board)] from a structured deck object."""
     out = []
     for section, entries in (obj or {}).items():
-        board = SECTION_BOARDS.get(str(section).strip().lower())
+        key = str(section).strip().lower()
+        if key in NON_CARD_SECTIONS:
+            continue
+        board = SECTION_BOARDS.get(key)
         if board is None:
             if stats is not None and entries:
                 stats.unknown_sections[str(section)] += 1

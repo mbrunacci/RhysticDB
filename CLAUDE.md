@@ -45,16 +45,14 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Cards 35,420, tags 4,609. Archive imported for modern (53,280 lists, 2024-07 to 2025-06) and
   pioneer (24,687 lists). ~68k Swiss matches with both decklists (mostly melee.gg events;
   MTGO archive rounds are playoffs only, flagged `is_playoff`). 2,496 draws.
-- TopDeck import ran (16 events, 146 entries) but produced **0 decklists**, and no archetype
-  labels anywhere. The request format is valid per TopDeck docs; likely causes: lists hidden
-  until the event ends / "Show Decks", or decklists are only URLs (e.g. Moxfield).
+- TopDeck (solved 2026-12-09): the API and our parser work. Most players simply don't share
+  lists: modern last 90 days = 66 events (max 31 players), 54 of 598 entries with lists (~9%),
+  all of them in Sep/Oct 2026; pioneer ~2 events per 90 days. Where lists exist, TopDeck sends
+  both `decklist` text and `deckObj` (+ a non-card `metadata` section we skip). TopDeck is mainly
+  cEDH (EDH: ~1/3 of players share lists). No archetype labels anywhere.
 
 ## Current task
-Debug TopDeck decklists. Run
-`uv run python -m rhysticdb.meta import-topdeck --format modern --days 14 --save-raw`,
-read the "Entries without a usable decklist" summary and the raw JSON in `data/topdeck_raw/`,
-then adjust `cards_from_deckobj` / `cards_from_text` in `meta/importer.py`. If lists are only
-Moxfield links, don't scrape Moxfield (no public API); accept fewer TopDeck lists.
+None in progress. TopDeck stays a small supplement to the archive for 60-card formats.
 
 ## Agreed plan after that (in order)
 1. Notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
