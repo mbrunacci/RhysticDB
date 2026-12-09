@@ -13,6 +13,7 @@ from rhysticdb.cards import repo as cards
 from rhysticdb.db import get_state, set_state
 from rhysticdb.decks.formats import FORMATS, check_addable, validate
 from rhysticdb.decks.parser import parse_list
+from rhysticdb.decks.stats import deck_stats
 
 KINDS = ("deck", "cube")
 BOARDS = {"deck": ("main", "side", "maybe"), "cube": ("main", "maybe")}
@@ -146,6 +147,26 @@ def delete(conn: sqlite3.Connection, collection_id: int) -> None:
         conn.execute("DELETE FROM collections WHERE id = ?", (collection_id,))
 
 
+def duplicate(conn: sqlite3.Connection, collection_id: int, name: str | None = None) -> dict:
+    """Copy a deck or cube with all its cards. The copy starts as not under construction."""
+    src = _row(conn, collection_id)
+    new_name = (name or "").strip() or f"{src['name']} (copy)"
+    now = _now()
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO collections (kind, name, format, description, under_construction, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+            (src["kind"], new_name, src["format"], src["description"], now, now),
+        )
+        new_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity) "
+            "SELECT ?, oracle_id, board, quantity FROM collection_cards WHERE collection_id = ?",
+            (new_id, collection_id),
+        )
+    return _row(conn, new_id)
+
+
 # Active ("under construction") collection ------------------------------------
 
 
@@ -192,7 +213,8 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
     for r in rows:
         counts[r["board"]] = counts.get(r["board"], 0) + r["quantity"]
     issues = [i.as_dict() for i in validate(info["kind"], info["format"], rows)]
-    return {**info, "cards": rows, "counts": counts, "issues": issues}
+    stats = deck_stats(rows)
+    return {**info, "cards": rows, "counts": counts, "issues": issues, "stats": stats}
 
 
 def _resolve(conn: sqlite3.Connection, oracle_id: str | None, name: str | None) -> dict:

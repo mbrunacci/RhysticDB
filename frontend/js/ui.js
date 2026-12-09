@@ -74,6 +74,30 @@ export function cardDetailsHtml(c) {
     </div>`;
 }
 
+// Card details plus its oracle tags (loaded from the local database when available).
+export async function openCardModal(card) {
+  openModal(cardDetailsHtml(card) + `<div id="modal-tags"></div>`);
+  if (!card?.oracle_id) return;
+  try {
+    const res = await fetch(`/api/cards/local/${encodeURIComponent(card.oracle_id)}/tags`);
+    const tags = res.ok ? await res.json() : [];
+    const box = document.getElementById("modal-tags");
+    if (box && tags.length) {
+      box.innerHTML = `<h4>What it does (oracle tags)</h4><div class="chips">${tags
+        .map((t) => {
+          const strong = t.weight === "very_strong" || t.weight === "strong";
+          const note = [(t.description || "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1"), t.annotation ? `Note: ${t.annotation}` : "", strong ? "Strong tagging: a prime example" : ""]
+            .filter(Boolean)
+            .join("\n");
+          return `<a class="chip ${strong ? "strong" : ""}" href="${esc(t.uri || "#")}" target="_blank" rel="noopener" title="${esc(note)}">${esc(t.label)}${t.annotation ? " *" : ""}</a>`;
+        })
+        .join("")}</div>`;
+    }
+  } catch {
+    /* tags are optional */
+  }
+}
+
 // Debounced autocomplete into a <datalist>.
 export function attachAutocomplete(input, datalist, fetcher, delay = 250) {
   let timer;

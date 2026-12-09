@@ -3,10 +3,11 @@ from fastapi.testclient import TestClient
 
 from rhysticdb import db
 from rhysticdb.cards.repo import import_cards
+from rhysticdb.cards.tags import import_tags
 from rhysticdb.config import settings
 from rhysticdb.main import app
 
-from .fake_cards import ALL
+from .fake_cards import ALL, TAGS
 
 
 @pytest.fixture
@@ -14,6 +15,7 @@ def client():
     with TestClient(app) as c:
         conn = db.connect(settings.db_path)
         import_cards(conn, ALL)
+        import_tags(conn, TAGS)
         conn.close()
         yield c
 
@@ -101,3 +103,42 @@ def test_meta_endpoints(client):
         client.get("/api/cards/local/autocomplete", params={"q": "delv"}).json()[0]["oracle_id"]
         == "delver"
     )
+
+
+def test_duplicate_tags_and_stats_endpoints(client):
+    deck = client.post(
+        "/api/collections",
+        json={"kind": "deck", "name": "D", "list": "4 Lightning Bolt\n2 Counterspell"},
+    ).json()
+    assert deck["stats"]["curve"][1] == {"mv": "1", "creature": 0, "other": 4}
+
+    r = client.post(f"/api/collections/{deck['id']}/duplicate", json={})
+    assert (
+        r.status_code == 201 and r.json()["name"] == "D (copy)" and r.json()["counts"]["main"] == 6
+    )
+    r = client.post(f"/api/collections/{deck['id']}/duplicate")  # body is optional
+    assert r.status_code == 201
+    assert client.post("/api/collections/999/duplicate").status_code == 404
+
+    tags = client.get(f"/api/collections/{deck['id']}/tags").json()
+    assert tags["available"] and tags["tags"][0]["label"] == "interaction"
+    flat = client.get(f"/api/collections/{deck['id']}/tags", params={"rollup": "false"}).json()
+    assert "interaction" not in {t["label"] for t in flat["tags"]}
+    assert client.get("/api/collections/999/tags").status_code == 404
+
+    card = client.get("/api/cards/local/bolt/tags").json()
+    assert [t["label"] for t in card] == ["burn any", "spot removal"]
+    assert client.get("/api/carddb/status").json()["tags"]["count"] == 18
+
+
+def test_tag_visibility_endpoints(client):
+    families = {t["label"]: t for t in client.get("/api/tags/visibility").json()}
+    assert families["cycle"]["hidden"] and families["cycle"]["choice"] is None
+    r = client.put("/api/tags/t-burn/visibility", json={"hidden": True})
+    assert r.json()["reason"] == "you hid it"
+    assert "burn any" not in [t["label"] for t in client.get("/api/cards/local/bolt/tags").json()]
+    shown = client.get("/api/cards/local/bolt/tags", params={"include_hidden": "true"}).json()
+    assert any(t["label"] == "burn any" and t["hidden"] for t in shown)
+    r = client.put("/api/tags/t-burn/visibility", json={"hidden": None})
+    assert r.json()["hidden"] is False
+    assert client.put("/api/tags/nope/visibility", json={"hidden": True}).status_code == 404

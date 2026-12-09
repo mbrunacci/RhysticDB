@@ -1,7 +1,7 @@
 // Card search (Scryfall syntax) with "+" buttons that add to the active collection.
 import { api } from "../api.js";
 import { activeCounts, formatName, onActiveChange, setActive, state } from "../state.js";
-import { cardDetailsHtml, esc, openModal, toast } from "../ui.js";
+import { esc, openCardModal, toast } from "../ui.js";
 
 // Kept between visits so going to a deck and back doesn't lose the results.
 const memory = { query: "", legalOnly: true, results: [], page: 1, hasMore: false, total: 0 };
@@ -109,7 +109,7 @@ export function renderSearch(root) {
     const card = memory.results.find((c) => c.oracle_id === tileEl.dataset.oid);
     const btn = e.target.closest("[data-add]");
     if (btn) add(tileEl.dataset.oid, btn.dataset.add);
-    else if (e.target.closest("[data-details]") && card) openModal(cardDetailsHtml(card));
+    else if (e.target.closest("[data-details]") && card) openCardModal(card);
   });
 
   refreshChrome();

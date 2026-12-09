@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from rhysticdb import db
 from rhysticdb.cards import repo as cards
+from rhysticdb.cards import tags as tags_repo
 from rhysticdb.decks import service
 from rhysticdb.decks.formats import FORMATS
 
@@ -78,6 +79,10 @@ class ImportRequest(BaseModel):
     replace: bool = False
 
 
+class DuplicateRequest(BaseModel):
+    name: str | None = Field(None, max_length=200)
+
+
 class ActiveRequest(BaseModel):
     collection_id: int | None
 
@@ -92,7 +97,36 @@ def formats() -> list[dict]:
 
 @router.get("/carddb/status")
 def carddb_status(conn: sqlite3.Connection = Conn) -> dict:
-    return cards.status(conn)
+    return {**cards.status(conn), "tags": tags_repo.status(conn)}
+
+
+@router.get("/cards/local/{oracle_id}/tags")
+def card_tags(
+    oracle_id: str, include_hidden: bool = False, conn: sqlite3.Connection = Conn
+) -> list:
+    return tags_repo.card_tags(conn, oracle_id, include_hidden)
+
+
+class VisibilityRequest(BaseModel):
+    hidden: bool | None = Field(
+        description="true = always hide, false = always show, null = back to the default"
+    )
+
+
+@router.get("/tags/visibility")
+def tag_visibility(conn: sqlite3.Connection = Conn) -> list[dict]:
+    """Default-hidden tag families and your own hide/show choices."""
+    return tags_repo.visibility_overview(conn)
+
+
+@router.put("/tags/{tag_id}/visibility")
+def set_tag_visibility(
+    tag_id: str, body: VisibilityRequest, conn: sqlite3.Connection = Conn
+) -> dict:
+    try:
+        return tags_repo.set_visibility(conn, tag_id, body.hidden)
+    except KeyError as e:
+        raise HTTPException(404, f"No tag with id {tag_id}") from e
 
 
 @router.get("/cards/local/autocomplete")
@@ -151,6 +185,33 @@ def delete_collection(collection_id: int, conn: sqlite3.Connection = Conn) -> Re
     except ERRORS as e:
         raise _http(e) from e
     return Response(status_code=204)
+
+
+@router.post("/collections/{collection_id}/duplicate", status_code=201)
+def duplicate_collection(
+    collection_id: int, body: DuplicateRequest | None = None, conn: sqlite3.Connection = Conn
+) -> dict:
+    try:
+        copy = service.duplicate(conn, collection_id, body.name if body else None)
+        return service.detail(conn, copy["id"])
+    except ERRORS as e:
+        raise _http(e) from e
+
+
+@router.get("/collections/{collection_id}/tags")
+def collection_tags(
+    collection_id: int,
+    boards: str = Query("main", description="Comma-separated: main, side, maybe"),
+    rollup: bool = True,
+    include_hidden: bool = False,
+    conn: sqlite3.Connection = Conn,
+) -> dict:
+    wanted = [b for b in boards.split(",") if b in ("main", "side", "maybe")] or ["main"]
+    try:
+        service.get(conn, collection_id)
+    except ERRORS as e:
+        raise _http(e) from e
+    return tags_repo.collection_breakdown(conn, collection_id, wanted, rollup, include_hidden)
 
 
 @router.post("/collections/{collection_id}/cards")

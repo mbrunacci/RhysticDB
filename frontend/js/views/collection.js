@@ -1,7 +1,9 @@
 // Deck / cube viewer and editor.
 import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
-import { attachAutocomplete, cardDetailsHtml, esc, openModal, toast } from "../ui.js";
+import { attachAutocomplete, esc, openCardModal, openModal, toast } from "../ui.js";
+import { bindStats, statsHtml } from "./charts.js";
+import { renderTags } from "./tags.js";
 
 const BOARD_LABELS = { main: "Main deck", side: "Sideboard", maybe: "Maybeboard" };
 const CUBE_BOARD_LABELS = { main: "Cube", maybe: "Maybeboard" };
@@ -10,6 +12,7 @@ const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 const COLOR_ORDER = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"];
 
 let viewMode = "list"; // "list" or "visual", remembered while the app is open
+let tab = "cards"; // "cards", "stats" or "tags"
 
 function typeGroup(card) {
   const front = (card.type_line || "").split(" // ")[0];
@@ -157,10 +160,10 @@ export async function renderCollection(root, id) {
         <button id="toggle-view" class="secondary">${viewMode === "list" ? "Show images" : "Show list"}</button>
         <button id="toggle-paste" class="secondary">Paste list</button>
         <button id="export" class="secondary">Export</button>
+        <button id="duplicate" class="secondary" title="Make a copy with all cards">Duplicate</button>
         <button id="delete" class="danger">Delete</button>
       </div>
       <p class="muted">${countText}</p>
-      <div id="report">${reportHtml(report)}</div>
       <form id="paste" class="panel" hidden>
         <textarea rows="10" placeholder="Paste a list: one card per line, e.g. 4 Lightning Bolt"></textarea>
         <div class="row">
@@ -169,6 +172,20 @@ export async function renderCollection(root, id) {
           <button>Import</button>
         </div>
       </form>
+      <div class="tabs" role="tablist">
+        ${[["cards", "Cards"], ["stats", "Mana curve"], ["tags", "Tags"]]
+          .map(([k, label]) => `<button role="tab" data-tab="${k}" class="${tab === k ? "current" : ""}">${label}</button>`)
+          .join("")}
+      </div>
+      ${tab === "stats" ? statsHtml(d.stats) : ""}
+      ${tab === "tags" ? `<div id="tags-panel"></div>` : ""}
+      ${tab === "cards" ? cardsTabHtml() : ""}`;
+    bind();
+  }
+
+  function cardsTabHtml() {
+    return `
+      <div id="report">${reportHtml(report)}</div>
       ${d.issues.length ? `<ul class="issues">${d.issues.map((i) => `<li class="${i.level}">${esc(i.message)}</li>`).join("")}</ul>` : ""}
       <form id="add" class="row panel">
         <input id="add-name" list="add-sugg" placeholder="Add a card by name" autocomplete="off" />
@@ -179,7 +196,6 @@ export async function renderCollection(root, id) {
         <a href="#/search" id="to-search">or browse Search</a>
       </form>
       ${boards.map(boardHtml).join("")}`;
-    bind();
   }
 
   function bind() {
@@ -191,12 +207,34 @@ export async function renderCollection(root, id) {
     $("#make-active")?.addEventListener("click", () => call(api("/api/active", { method: "PUT", body: { collection_id: d.id } }), { metaChanged: true }));
     $("#toggle-view").addEventListener("click", () => {
       viewMode = viewMode === "list" ? "visual" : "list";
+      tab = "cards";
       render();
     });
     $("#toggle-paste").addEventListener("click", () => {
       $("#paste").hidden = !$("#paste").hidden;
       if (!$("#paste").hidden) $("#paste textarea").focus();
     });
+    root.querySelectorAll("[data-tab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        tab = b.dataset.tab;
+        render();
+      }),
+    );
+    if (tab === "stats") bindStats(root, d.stats);
+    if (tab === "tags") renderTags($("#tags-panel"), d);
+
+    $("#duplicate").addEventListener("click", async () => {
+      const name = prompt("Name for the copy:", `${d.name} (copy)`);
+      if (name === null) return;
+      try {
+        const copy = await api(`/api/collections/${d.id}/duplicate`, { method: "POST", body: { name } });
+        toast(`Created ${copy.name}`);
+        location.hash = `#/c/${copy.id}`;
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+
     $("#report .dismiss")?.addEventListener("click", () => {
       report = null;
       $("#report").innerHTML = "";
@@ -211,6 +249,7 @@ export async function renderCollection(root, id) {
       const result = await call(api(`/api/collections/${d.id}/import`, { method: "POST", body: { text, replace } }));
       if (result) {
         report = result.report;
+        tab = "cards";
         render();
       }
     });
@@ -242,6 +281,8 @@ export async function renderCollection(root, id) {
         toast(e.message, "error");
       }
     });
+
+    if (tab !== "cards") return; // the rest only exists on the Cards tab
 
     attachAutocomplete($("#add-name"), $("#add-sugg"), async (q) =>
       (await api(`/api/cards/local/autocomplete?q=${encodeURIComponent(q)}`)).map((c) => c.name),
@@ -275,7 +316,7 @@ export async function renderCollection(root, id) {
     const { oid, board } = holder.dataset;
     const card = d.cards.find((c) => c.oracle_id === oid && c.board === board);
     const url = `/api/collections/${d.id}/cards/${board}/${encodeURIComponent(oid)}`;
-    if (act === "details") return openModal(cardDetailsHtml(card));
+    if (act === "details") return openCardModal(card);
     if (act === "inc") {
       // Goes through "add" so the format check applies.
       return call(api(`/api/collections/${d.id}/cards`, { method: "POST", body: { oracle_id: oid, board, quantity: 1 } }));

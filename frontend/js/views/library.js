@@ -62,6 +62,7 @@ export async function renderLibrary(root, kind) {
         <td class="muted">${esc(c.updated_at.slice(0, 10))}</td>
         <td class="actions">
           ${c.active ? "" : `<button data-act="build" class="secondary" title="Make this the target for adding cards from search">Build</button>`}
+          <button data-act="duplicate" class="secondary" title="Copy with all cards">Duplicate</button>
           <button data-act="delete" class="danger">Delete</button>
         </td>
       </tr>`;
@@ -101,6 +102,9 @@ export async function renderLibrary(root, kind) {
       if (btn.dataset.act === "build") {
         setActive(await api("/api/active", { method: "PUT", body: { collection_id: id } }));
         toast(`Now building ${tr.dataset.name}. Use Search to add cards.`);
+      } else if (btn.dataset.act === "duplicate") {
+        const copy = await api(`/api/collections/${id}/duplicate`, { method: "POST", body: {} });
+        toast(`Created ${copy.name}`);
       } else if (btn.dataset.act === "delete") {
         if (!confirm(`Delete "${tr.dataset.name}"? This cannot be undone.`)) return;
         await api(`/api/collections/${id}`, { method: "DELETE" });

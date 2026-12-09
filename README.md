@@ -41,7 +41,8 @@ for the auto-generated API docs.
 
 ```bash
 uv run rhysticdb bulk download oracle_cards   # ~25 MB from Scryfall
-uv run rhysticdb cards import                 # loads it into data/rhysticdb.sqlite
+uv run rhysticdb bulk download oracle_tags    # ~6 MB, optional: enables the deck tag breakdown
+uv run rhysticdb cards import                 # loads both into data/rhysticdb.sqlite
 ```
 
 Re-run both now and then (weekly, or after a set release) to pick up new cards.
@@ -61,6 +62,17 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
   change quantities, move between main/side/maybe, remove, add by name.
 - **Under construction**: any number of decks/cubes can be marked under construction; one is the
   _active_ one (picker in the header) that search adds to.
+- **Duplicate** a deck or cube (from its page or the library) to try out variations.
+- **Mana curve** tab: curve split into creatures and other spells, land count, average mana value,
+  and colored mana symbols per color.
+- **Tags** tab: what the deck does, based on [Scryfall Tagger](https://tagger.scryfall.com) oracle tags
+  (for example "spot removal", "cantrip", "draw engine"). Counts can roll up into parent tags
+  ("spot removal" also counts as "removal"), and "key card" marks strong taggings.
+  Scryfall has no field for "this tag is about gameplay", so tag families about names, print cycles,
+  errata and trivia are hidden by default (list in `backend/src/rhysticdb/cards/tags.py`, by tag id).
+  Hide or show any tag yourself from the Tags tab; choices are stored by tag id and survive the daily
+  tag updates, as [Scryfall's tag docs](https://scryfall.com/docs/api/tags) recommend.
+  The card details popup also lists each card's tags.
 
 Download Scryfall's card database (bulk data) into `data/scryfall/`:
 
@@ -69,7 +81,7 @@ uv run rhysticdb bulk list                    # what's available and whether our
 uv run rhysticdb bulk download oracle_cards   # only downloads if Scryfall has a newer file
 uv run rhysticdb bulk status                  # offline: what you have locally and how old it is
 uv run rhysticdb bulk clean oracle_cards      # delete one type (asks first; --all for everything, -y to skip the question)
-uv run rhysticdb cards import                 # (re)build the local card database from oracle_cards
+uv run rhysticdb cards import                 # (re)build the local card database (+ oracle_tags if downloaded)
 uv run rhysticdb cards status
 ```
 
@@ -99,8 +111,8 @@ RhysticDB/
 │   │   ├── config.py        Settings (env vars prefixed RHYSTICDB_)
 │   │   ├── cli.py           `rhysticdb` command (bulk data, card import)
 │   │   ├── db.py            SQLite schema and connection
-│   │   ├── cards/repo.py    Local card database: import, name lookup, autocomplete
-│   │   ├── decks/           Decks and cubes: list parser, format rules, service
+│   │   ├── cards/           Local card database (repo.py) and oracle tags (tags.py)
+│   │   ├── decks/           Decks and cubes: list parser, format rules, stats, service
 │   │   ├── api/             HTTP routes (collections.py: decks/cubes, routes.py: Scryfall search)
 │   │   └── scryfall/
 │   │       ├── client.py    Polite Scryfall API client (headers, cache, 429 handling)

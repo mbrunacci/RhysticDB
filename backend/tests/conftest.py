@@ -15,11 +15,13 @@ def conn(tmp_path):
     """A fresh database with the fake cards imported."""
     from rhysticdb import db
     from rhysticdb.cards.repo import import_cards
+    from rhysticdb.cards.tags import import_tags
 
-    from .fake_cards import ALL
+    from .fake_cards import ALL, TAGS
 
     c = db.connect(tmp_path / "cards.sqlite")
     db.init_db(c)
     import_cards(c, ALL, "2026-12-08T10:02:03+00:00")
+    import_tags(c, TAGS, "2026-12-08T10:00:32+00:00")
     yield c
     c.close()

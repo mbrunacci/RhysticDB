@@ -113,3 +113,33 @@ def test_age_formatting():
     assert _age((now - timedelta(seconds=20)).isoformat(), now) == "just now"
     assert _age("garbage", now) == "?"
     assert _age(UPDATED, now) == "2 days"
+
+
+def _write_bulk(mgr, bulk_type, records):
+    mgr.dir.mkdir(parents=True, exist_ok=True)
+    data = mgr.dir / f"{bulk_type}.jsonl.gz"
+    data.write_bytes(gzip.compress("\n".join(json.dumps(r) for r in records).encode()))
+    mgr.meta_path(bulk_type).write_text(
+        json.dumps({"type": bulk_type, "updated_at": UPDATED, "filename": data.name, "bytes": 1})
+    )
+
+
+def test_cards_import_command_with_and_without_tags(mgr, tmp_path, capsys):
+    from rhysticdb import db
+    from rhysticdb.cards import repo, tags
+    from rhysticdb.cli import cards_import
+
+    from .fake_cards import ALL, TAGS
+
+    db_path = tmp_path / "x.sqlite"
+    assert cards_import(mgr, db_path) == 1  # nothing downloaded yet
+    _write_bulk(mgr, "oracle_cards", ALL)
+    assert cards_import(mgr, db_path) == 0
+    assert "Tip: for the deck tag breakdown" in capsys.readouterr().out
+
+    _write_bulk(mgr, "oracle_tags", TAGS)
+    assert cards_import(mgr, db_path) == 0
+    assert "Imported 18 tags" in capsys.readouterr().out
+    conn = db.connect(db_path)
+    assert repo.status(conn)["count"] == 9 and tags.status(conn)["count"] == 18
+    conn.close()

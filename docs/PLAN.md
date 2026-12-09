@@ -57,8 +57,12 @@ backend/src/rhysticdb/
 - Libraries, create/delete, paste lists (MTGO/Arena/Moxfield), export, viewer/editor.
 - Format legality enforced on add/import; validation (copy limits, restricted, sizes).
 - "Under construction" + one active collection that search adds to.
-- Ideas next: mana curve and color stats, deck notes/description field in the UI,
-  duplicate a deck, sample hand, import from a Moxfield/CubeCobra URL.
+- [x] Mana curve and color stats, duplicate a deck.
+- [x] Oracle tag breakdown per deck (Scryfall Tagger data, with roll-up into parent tags).
+  A good starting point for the synergy work in Phase 3: tags give a vocabulary for
+  "what a card does" that we can compare across decks.
+- Ideas next: deck notes/description field in the UI, sample hand, import from a
+  Moxfield/CubeCobra URL, compare the tag profile of two decks.
 
 ### Phase 2: Decklists and cube lists
 - Find sources and check their terms of use before scraping anything. Candidates to research:

@@ -6,6 +6,10 @@ Tables:
   collections       decks and cubes
   collection_cards  which cards (and how many) are in each collection, per board
   app_state         small key/value settings (active deck, card import info)
+  tags              Scryfall Tagger oracle tags (gameplay tags like "spot removal")
+  card_tags         which card has which tag
+  tag_closure       every tag with each of its ancestors (for rolling up into parent tags)
+  tag_prefs         tags you chose to hide or show
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -64,6 +68,37 @@ CREATE TABLE IF NOT EXISTS collection_cards (
     PRIMARY KEY (collection_id, oracle_id, board)
 );
 
+CREATE TABLE IF NOT EXISTS tags (
+    id          TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    uri         TEXT,
+    parent_ids  TEXT NOT NULL DEFAULT '[]',  -- JSON list
+    hidden      INTEGER NOT NULL DEFAULT 0   -- effective visibility, see cards/tags.py
+);
+
+CREATE TABLE IF NOT EXISTS card_tags (
+    oracle_id TEXT NOT NULL,
+    tag_id    TEXT NOT NULL,
+    weight     TEXT,   -- very_strong, strong, median or weak
+    annotation TEXT,   -- optional note on this tagging
+    PRIMARY KEY (oracle_id, tag_id)
+);
+
+-- Your own choices to hide or show a tag. Keyed by the stable tag id, so they survive
+-- the daily tag re-imports (labels and slugs can change, ids don't).
+CREATE TABLE IF NOT EXISTS tag_prefs (
+    tag_id TEXT PRIMARY KEY,
+    hidden INTEGER NOT NULL  -- 1 = always hide, 0 = always show
+);
+
+CREATE TABLE IF NOT EXISTS tag_closure (
+    tag_id      TEXT NOT NULL,
+    ancestor_id TEXT NOT NULL,
+    depth       INTEGER NOT NULL,  -- 0 = the tag itself, 1 = parent, 2 = grandparent...
+    PRIMARY KEY (tag_id, ancestor_id)
+);
+
 CREATE TABLE IF NOT EXISTS app_state (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -82,8 +117,23 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
 def init_db(conn: sqlite3.Connection) -> None:
+    """Create missing tables and upgrade databases made by older versions in place."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
     conn.executescript(SCHEMA)
+    if 0 < version < 3:
+        # v3: tag visibility by stable id instead of label patterns, tagging annotations.
+        if "hidden" not in _columns(conn, "tags"):
+            conn.execute("ALTER TABLE tags ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+        if "annotation" not in _columns(conn, "card_tags"):
+            conn.execute("ALTER TABLE card_tags ADD COLUMN annotation TEXT")
+        from rhysticdb.cards.tags import recompute_hidden  # avoid an import cycle
+
+        recompute_hidden(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 

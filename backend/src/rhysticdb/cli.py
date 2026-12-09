@@ -21,6 +21,7 @@ import httpx
 
 from rhysticdb import db
 from rhysticdb.cards import repo as cards_repo
+from rhysticdb.cards import tags as tags_repo
 from rhysticdb.config import settings
 from rhysticdb.scryfall import ScryfallClient, ScryfallError
 from rhysticdb.scryfall.bulk import BulkDataManager, remote_size
@@ -163,7 +164,26 @@ def cards_import(mgr: BulkDataManager | None = None, db_path=None) -> int:
     finally:
         conn.close()
     print(f"Imported {count:,} cards into {db_path or settings.db_path}")
+    _tags_import(mgr, db_path)
     return 0
+
+
+def _tags_import(mgr: BulkDataManager, db_path=None) -> None:
+    """Oracle tags are optional: import them when downloaded, otherwise give a hint."""
+    if mgr.path("oracle_tags") is None:
+        print("Tip: for the deck tag breakdown also run")
+        print("  uv run rhysticdb bulk download oracle_tags   and then this import again")
+        return
+    meta = mgr.local_meta("oracle_tags") or {}
+    conn = db.connect(db_path or settings.db_path)
+    try:
+        print("Importing oracle tags...")
+        n_tags, n_taggings = tags_repo.import_tags(
+            conn, mgr.iter_records("oracle_tags"), meta.get("updated_at")
+        )
+    finally:
+        conn.close()
+    print(f"Imported {n_tags:,} tags ({n_taggings:,} card taggings)")
 
 
 def cards_status(db_path=None) -> None:
@@ -171,6 +191,7 @@ def cards_status(db_path=None) -> None:
     try:
         db.init_db(conn)
         st = cards_repo.status(conn)
+        tg = tags_repo.status(conn)
     finally:
         conn.close()
     if not st["count"]:
@@ -178,6 +199,10 @@ def cards_status(db_path=None) -> None:
         return
     print(f"{st['count']:,} cards, Scryfall data from {st['source_updated_at'] or '?'}")
     print(f"imported {_age(st['imported_at'])} ago ({st['imported_at']})")
+    if tg["count"]:
+        print(f"{tg['count']:,} oracle tags, Scryfall data from {tg['source_updated_at'] or '?'}")
+    else:
+        print("No oracle tags yet: uv run rhysticdb bulk download oracle_tags, then cards import")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -199,7 +224,10 @@ def main(argv: list[str] | None = None) -> int:
 
     cards_p = sub.add_parser("cards", help="local card database")
     cards_sub = cards_p.add_subparsers(dest="action", required=True)
-    cards_sub.add_parser("import", help="load downloaded oracle_cards into the database")
+    cards_sub.add_parser(
+        "import",
+        help="load downloaded oracle_cards (and oracle_tags, if present) into the database",
+    )
     cards_sub.add_parser("status", help="show what the local card database contains")
 
     args = parser.parse_args(argv)
