@@ -44,7 +44,7 @@ const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${name}.svg" a
 function manaCost(cost) {
   const syms = [...(cost || "").split(" // ")[0].matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
   return `<span class="cost" title="${esc(cost || "")}">${syms
-    .map((x) => (ICONS.has(x) ? icon(x, "pip") : `<span class="pip generic">${esc(x)}</span>`))
+    .map((x) => (ICONS.has(x) ? icon(x, "ms") : `<span class="ms generic">${esc(x)}</span>`))
     .join("")}</span>`;
 }
 
@@ -66,7 +66,7 @@ function manaTile({ icon: name, title, grade, gradeTitle, you, target, targetLab
 }
 
 function manaAction(name, title, why, body) {
-  return `<div class="gap mana-action"><div class="gap-head">${icon(name, "pip big")}<strong>${esc(title)}</strong></div><p class="muted small">${why}</p>${body}</div>`;
+  return `<div class="gap mana-action"><div class="gap-head">${icon(name, "ms big")}<strong>${esc(title)}</strong></div><p class="muted small">${why}</p>${body}</div>`;
 }
 
 function deckKey(collection, fmt) {

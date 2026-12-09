@@ -312,12 +312,7 @@ class FormatModel:
                     "decks": a.decks,
                     "share": a.share,
                     "cards": [
-                        {
-                            "oracle_id": s["oracle_id"],
-                            "name": self.feats.name(s["oracle_id"]),
-                            "share": s["share"],
-                            "in_deck": s["oracle_id"] in deck,
-                        }
+                        self._card(s["oracle_id"], share=s["share"], in_deck=s["oracle_id"] in deck)
                         for s in a.signature
                     ],  # fmt: skip
                     "win_rate": self.winrates.archetype(a.id) if self.winrates else None,

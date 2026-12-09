@@ -76,7 +76,7 @@ export function statsHtml(stats) {
       </details>
       <h3>Colored mana symbols</h3>
       ${pipTotal
-        ? `<div class="pips">${pips.map(([c, n]) => `<span class="pip"><span class="pip-sym pip-${c}">${c}</span>${n} <span class="muted">${PIP_NAMES[c]}, ${Math.round((n / pipTotal) * 100)}%</span></span>`).join("")}</div>
+        ? `<div class="pips">${pips.map(([c, n]) => `<span class="pip" title="${PIP_NAMES[c]}"><img src="/icons/${c}.svg" alt="${PIP_NAMES[c]}" /><strong>${n}</strong> <span class="muted">${PIP_NAMES[c]}, ${Math.round((n / pipTotal) * 100)}%</span></span>`).join("")}</div>
            <p class="muted small">Counted from mana costs (hybrid symbols count for both colors). Useful for picking your land split.</p>`
         : `<p class="muted">No colored mana symbols in the main deck.</p>`}
     </section>`;
