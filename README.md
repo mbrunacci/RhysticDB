@@ -79,10 +79,21 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
   the decklists, with its tournament win rate and matchups), then the five biggest differences
   from the most similar tournament lists ("Reduce power boost", "Increase 2-drops") with the
   cards to cut or add for each, a mana base check (recommended land count, enough sources of each
-  colour, lands to add or cut), then more cards competitive decks play alongside yours. Archetypes
-  and your deck get a playstyle (Aggro, Midrange, Control, Ramp, Combo).
+  colour, lands to add or cut), then more cards that fit. Archetypes and your deck get a
+  playstyle (Aggro, Midrange, Control, Ramp, Combo). It also works out your deck's theme (for
+  example "Cat, creature tokens") and keeps it safe from "cut this" advice, and a slider balances
+  suggestions between what competitive decks play and what fits your theme, including cards no
+  tournament deck plays.
   Needs imported tournament data, see below and
   [docs/METAGAME.md](docs/METAGAME.md).
+- **Notes** on every deck and cube (saved as you type).
+- **Meta** pages: each format's archetypes with share, playstyle and win rate; an archetype page
+  with its typical cards, every matchup and recent decklists; a page per tournament deck (read
+  straight from the tournament data) that you can copy into your own decks; a card page with how
+  tournament decks use the card, what it is played with and cards like it. Cards and archetypes
+  link to their pages throughout the app.
+- **Compare** two decks (or your deck and an archetype's average) per 60 cards: lands, mana value,
+  curve and what the cards do (tags), biggest differences first.
 
 Download Scryfall's card database (bulk data) into `data/scryfall/`:
 
@@ -172,7 +183,7 @@ Not approved or endorsed by Wizards. Portions of the materials used are property
 ## Tournament data sources
 
 - [TopDeck.gg](https://topdeck.gg) API: free key, 5 searches a minute. Its terms require a visible
-  "Data provided by TopDeck.gg" credit with a link wherever the data is shown (the Suggestions tab does this).
+  "Data provided by TopDeck.gg" credit with a link wherever the data is shown (every page with tournament data adds it when TopDeck is a source).
 - [MTGODecklistCache](https://github.com/Badaro/MTGODecklistCache): public archive of MTGO, melee.gg and
   topdeck.gg results up to mid 2025. It has no licence file, so we only use it locally for analysis
   and never republish it.

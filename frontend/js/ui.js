@@ -29,6 +29,7 @@ export function initGlobalUi() {
     if (e.target === modal() || e.target.closest(".modal-close")) closeModal();
   });
   document.addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
+  window.addEventListener("hashchange", () => modal().hidden || closeModal()); // e.g. "Card page" link
 
   // Hover any element with data-preview="<image url>" to see the full card.
   const preview = document.getElementById("preview");
@@ -69,7 +70,8 @@ export function cardDetailsHtml(c) {
         <pre>${esc(c.oracle_text)}</pre>
         ${c.set_name ? `<p class="muted">${esc(c.set_name)}${c.artist ? `, illustrated by ${esc(c.artist)}` : ""}</p>` : ""}
         <div class="legal">${legal}</div>
-        ${c.scryfall_uri ? `<p><a href="${esc(c.scryfall_uri)}" target="_blank" rel="noopener">View on Scryfall</a></p>` : ""}
+        <p>${c.oracle_id && !c.noPageLink ? `<a href="#/card/${esc(c.oracle_id)}">Card page (tournament play, similar cards)</a> &middot; ` : ""}
+          ${c.scryfall_uri ? `<a href="${esc(c.scryfall_uri)}" target="_blank" rel="noopener">View on Scryfall</a>` : ""}</p>
       </div>
     </div>`;
 }
@@ -77,11 +79,14 @@ export function cardDetailsHtml(c) {
 // Card details plus its oracle tags (loaded from the local database when available).
 export async function openCardModal(card) {
   openModal(cardDetailsHtml(card) + `<div id="modal-tags"></div>`);
-  if (!card?.oracle_id) return;
+  if (card?.oracle_id) await fillTags(document.getElementById("modal-tags"), card.oracle_id);
+}
+
+/** Fills `box` with a card's oracle tags as chips (nothing if it has none). */
+export async function fillTags(box, oracleId) {
   try {
-    const res = await fetch(`/api/cards/local/${encodeURIComponent(card.oracle_id)}/tags`);
+    const res = await fetch(`/api/cards/local/${encodeURIComponent(oracleId)}/tags`);
     const tags = res.ok ? await res.json() : [];
-    const box = document.getElementById("modal-tags");
     if (box && tags.length) {
       box.innerHTML = `<h4>What it does (oracle tags)</h4><div class="chips">${tags
         .map((t) => {
@@ -115,3 +120,33 @@ export function attachAutocomplete(input, datalist, fetcher, delay = 250) {
     }, delay);
   });
 }
+
+// Mana symbols from frontend/icons (W U B R G C) and the Land icon.
+const SYMBOLS = new Set(["W", "U", "B", "R", "G", "C", "Land"]);
+export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${name}.svg" alt="" aria-hidden="true" />`;
+
+/** A mana cost like "{1}{B}{R}" drawn with the mana symbols (generic numbers as small discs). */
+export function manaCost(cost) {
+  const syms = [...(cost || "").split(" // ")[0].matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+  return `<span class="cost" title="${esc(cost || "")}">${syms
+    .map((x) => (SYMBOLS.has(x) ? icon(x, "ms") : `<span class="ms generic">${esc(x)}</span>`))
+    .join("")}</span>`;
+}
+
+/** Colour identity letters ("UR", "" for colourless) as mana symbols. */
+export const colorPips = (colors) => manaCost((colors || "C").split("").map((c) => `{${c}}`).join(""));
+
+/** Where tournament data came from. TopDeck.gg asks for "Data provided by TopDeck.gg" with a
+ * link wherever its data is shown, so that line is added whenever it is one of the sources. */
+export function creditHtml(sources, extra = "") {
+  if (!sources?.length) return "";
+  const list = sources
+    .map((s) => `${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}${s.events ? ` (${s.events} event${s.events === 1 ? "" : "s"}, ${esc(s.first || "?")} to ${esc(s.last || "?")})` : ""}`)
+    .join("; ");
+  const topdeck = sources.some((s) => s.source === "topdeck")
+    ? ` Data provided by <a href="https://topdeck.gg" target="_blank" rel="noopener">TopDeck.gg</a>.`
+    : "";
+  return `<p class="muted small credit">Decklists: ${list}.${topdeck} ${extra}</p>`;
+}
+
+export const pct = (v, digits = 0) => (v == null ? "n/a" : `${(v * 100).toFixed(digits)}%`);

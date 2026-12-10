@@ -36,6 +36,26 @@ def _sources(conn: sqlite3.Connection, fmt: str) -> list[dict]:
     ]
 
 
+def describe_decks(conn: sqlite3.Connection, neighbours: list[dict]) -> None:
+    """Adds who played each similar list, where and when (its first copy), and its archetype,
+    so the app can link to the tournament deck pages."""
+    ids = [n["deck_ids"][0] for n in neighbours if n.get("deck_ids")]
+    if not ids:
+        return
+    rows = conn.execute(
+        f"""SELECT d.id, d.player_name, d.standing, e.name, e.start_date, a.id AS archetype_id,
+                   a.label AS archetype
+            FROM meta_decks d JOIN meta_events e ON e.id = d.event_id
+            LEFT JOIN meta_deck_archetypes da ON da.deck_id = d.id
+            LEFT JOIN meta_archetypes a ON a.id = da.archetype_id
+            WHERE d.id IN ({",".join("?" * len(ids))})""",
+        ids,
+    ).fetchall()
+    by_id = {r["id"]: dict(r) for r in rows}
+    for n in neighbours:
+        n["deck"] = by_id.get(n["deck_ids"][0]) if n.get("deck_ids") else None
+
+
 @router.get("/meta/status")
 def meta_status(conn: sqlite3.Connection = Conn) -> list[dict]:
     """Formats with imported tournament data."""
@@ -59,7 +79,8 @@ def archetypes(fmt: str, conn: sqlite3.Connection = Conn) -> dict:
         "archetypes": [
             {
                 "id": a.id, "label": a.label, "colors": a.colors, "decks": a.decks,
-                "share": a.share,
+                "share": a.share, "playstyle": a.playstyle,
+                "win_rate": model.winrates.archetype(a.id) if model.winrates else None,
                 "cards": [{"name": model.feats.name(s["oracle_id"]), "share": s["share"]}
                           for s in a.signature],
             }
@@ -116,6 +137,7 @@ def suggestions(
     collection_id: int,
     format: str | None = Query(None, description="defaults to the deck's format"),
     top: int = Query(20, ge=1, le=60),
+    theme: float = Query(0.5, ge=0, le=1, description="0 = competitive fit, 1 = deck's theme"),
     conn: sqlite3.Connection = Conn,
 ) -> dict:
     try:
@@ -137,7 +159,8 @@ def suggestions(
     if not deck:
         return {"available": True, "empty": True, "format": fmt, "formats_with_data": available}
     model = CACHE.get(conn, fmt)
-    result = model.analyse(conn, deck, top=top)
+    result = model.analyse(conn, deck, top=top, theme=theme)
+    describe_decks(conn, result["comparison"]["neighbours"])
     return {
         "available": True,
         "empty": False,

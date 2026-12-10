@@ -161,10 +161,16 @@ export async function renderCollection(root, id) {
         <button id="toggle-view" class="secondary">${tab === "suggest" ? suggestionViewLabel() : viewMode === "list" ? "Show images" : "Show list"}</button>
         <button id="toggle-paste" class="secondary">Paste list</button>
         <button id="export" class="secondary">Export</button>
+        ${d.kind === "deck" ? `<a class="button secondary" href="#/compare/c:${d.id}">Compare</a>` : ""}
         <button id="duplicate" class="secondary" title="Make a copy with all cards">Duplicate</button>
         <button id="delete" class="danger">Delete</button>
       </div>
       <p class="muted">${countText}</p>
+      <details class="notes" ${d.description ? "open" : ""}>
+        <summary>Notes${d.description ? "" : " (none yet)"}</summary>
+        <textarea id="notes" maxlength="20000" placeholder="Plans, sideboard guide, cards to try, where the list came from...">${esc(d.description || "")}</textarea>
+        <span class="saved" id="notes-saved"></span>
+      </details>
       <form id="paste" class="panel" hidden>
         <textarea rows="10" placeholder="Paste a list: one card per line, e.g. 4 Lightning Bolt"></textarea>
         <div class="row">
@@ -206,6 +212,22 @@ export async function renderCollection(root, id) {
     $("#name").addEventListener("change", (e) => e.target.value.trim() && patchMeta({ name: e.target.value.trim() }));
     $("#format").addEventListener("change", (e) => patchMeta({ format: e.target.value || null }));
     $("#uc").addEventListener("change", (e) => patchMeta({ under_construction: e.target.checked }));
+    // Notes save as you type (after a pause) without redrawing the page, so the cursor stays put.
+    let notesTimer;
+    $("#notes").addEventListener("input", (e) => {
+      clearTimeout(notesTimer);
+      $("#notes-saved").textContent = "";
+      notesTimer = setTimeout(async () => {
+        try {
+          await api(`/api/collections/${d.id}`, { method: "PATCH", body: { description: e.target.value } });
+          d.description = e.target.value;
+          const saved = root.querySelector("#notes-saved");
+          if (saved) saved.textContent = "Saved";
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      }, 700);
+    });
     $("#make-active")?.addEventListener("click", () => call(api("/api/active", { method: "PUT", body: { collection_id: d.id } }), { metaChanged: true }));
     $("#toggle-view").addEventListener("click", () => {
       if (tab === "suggest") {

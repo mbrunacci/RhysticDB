@@ -26,11 +26,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rhysticdb import db
 from rhysticdb.analysis import archetypes as arch
+from rhysticdb.analysis.embeddings import CardSpace
 from rhysticdb.analysis.evaluate import hide_cards_test
 from rhysticdb.analysis.features import CardFeatures
-from rhysticdb.analysis.model import FormatModel
+from rhysticdb.analysis.model import FormatModel, legal_pool
 from rhysticdb.config import settings
-from rhysticdb.decks.formats import FORMATS
+from rhysticdb.decks.formats import FORMATS, legality
 from rhysticdb.meta import decklistcache
 from rhysticdb.meta.importer import ImportStats, import_tournament, load_decks, summary
 from rhysticdb.meta.schema import init_meta
@@ -173,7 +174,7 @@ def _status() -> int:
 # suggest ---------------------------------------------------------------------
 
 
-def _suggest(collection_id: int, fmt: str | None, top: int) -> int:
+def _suggest(collection_id: int, fmt: str | None, top: int, theme: float = 0.5) -> int:
     conn = _connect()
     try:
         coll = conn.execute("SELECT * FROM collections WHERE id = ?", (collection_id,)).fetchone()
@@ -196,7 +197,7 @@ def _suggest(collection_id: int, fmt: str | None, top: int) -> int:
         if len(model.decks) < 20:
             print(f"Only {len(model.decks)} {fmt} decklists imported; import more first.")
             return 1
-        result = model.analyse(conn, mine, top=top)
+        result = model.analyse(conn, mine, top=top, theme=theme)
         print(f"{coll['name']} ({FORMATS.get(fmt, fmt)}), compared with {result['decks']} "
               f"decklists (model built in {model.built_in:.1f}s)\n")  # fmt: skip
         syn = result["synergy"]
@@ -206,10 +207,16 @@ def _suggest(collection_id: int, fmt: str | None, top: int) -> int:
         if result["unplayed"]:
             names = ", ".join(c["name"] for c in result["unplayed"])
             print(f"Not played in any imported deck (no data): {names}\n")
-        print("Suggested cards:")
+        if result["theme"]:
+            print("Theme: " + ", ".join(result["theme"]["features"]))
+            print("Core cards: " + ", ".join(c["name"] for c in result["theme"]["core"]) + "\n")
+        print(f"Suggested cards ({theme:.0%} theme; ranks among all cards you could add):")
         for s in result["suggestions"]:
-            why = ", ".join(f"{b['name']} ({b['npmi']:+.2f})" for b in s["because"])
-            print(f"  {s['score']:+.3f}  {s['name']:32} in {s['decks']:>5} decks; with {why}")
+            ranks = ""
+            if s.get("competitive") is not None:
+                ranks = f"competitive top {s['competitive']:>4}%, theme top {s['on_theme']:>4}%; "
+            why = ", ".join(s["because"]) or "-"
+            print(f"  {s['name']:32} {ranks}in {s['decks']:>5} decks; with {why}")
         report = result["comparison"]
         print(f"\nPer {report['per']} cards, compared with the {len(report['neighbours'])} most "
               f"similar lists (median similarity {report.get('median_similarity')}):")  # fmt: skip
@@ -335,7 +342,7 @@ def _card_winrates(model: FormatModel, archetype: int, top: int) -> int:
 # evaluate --------------------------------------------------------------------
 
 
-def _evaluate(fmt: str, hide: int, max_test: int) -> int:
+def _evaluate(fmt: str, hide: int, max_test: int, unseen: float, embeddings: bool) -> int:
     conn = _connect()
     try:
         decks = load_decks(conn, fmt)
@@ -343,20 +350,35 @@ def _evaluate(fmt: str, hide: int, max_test: int) -> int:
             print(f"Only {len(decks)} {fmt} decklists; import more for a meaningful test.")
             return 1
         feats = CardFeatures(conn, {c for d in decks.values() for c in d})
-        result = hide_cards_test(decks, feats.is_land, hide=hide, max_test=max_test)
+        space = colors = None
+        if embeddings:
+            feats.add(conn, legal_pool(conn, fmt))
+            legal = ("legal", "restricted")
+            cards = {c: info for c, info in feats.info.items()
+                     if legality(info, fmt) in legal and not feats.is_basic_land(c)}  # fmt: skip
+            space = CardSpace.build(cards, feats.tags, feats.tag_labels)
+
+            def colors(c: str) -> frozenset:
+                return frozenset((feats.info.get(c) or {}).get("color_identity") or ())
+
+        result = hide_cards_test(decks, feats.is_land, hide=hide, max_test=max_test,
+                                 space=space, colors=colors, unseen_share=unseen)  # fmt: skip
     finally:
         conn.close()
     if not result["test_decks"]:
         print(f"No test deck has more than {hide} non-land cards; try a smaller --hide.")
         return 1
+    what = (f"{result['unseen_cards']} cards treated as never played, only those hidden"
+            if unseen else f"{hide} hidden cards each")  # fmt: skip
     print(
         f"Hide-cards test on {fmt}: trained on {result['train_decks']} decks, "
-        f"tested {result['test_decks']}, {hide} hidden cards each\n"
+        f"tested {result['test_decks']}, {what}\n"
     )
-    keys = [k for k in result["cooccurrence"]]
-    print(f"{'method':14} " + " ".join(f"{k:>10}" for k in keys))
-    for name in ("cooccurrence", "popularity"):
-        print(f"{name:14} " + " ".join(f"{result[name][k]:>10}" for k in keys))
+    names = [k for k in result if isinstance(result[k], dict)]
+    keys = list(result["cooccurrence"])
+    print(f"{'method':18} " + " ".join(f"{k:>10}" for k in keys))
+    for name in names:
+        print(f"{name:18} " + " ".join(f"{result[name][k]:>10}" for k in keys))
     return 0
 
 
@@ -381,10 +403,19 @@ def main(argv: list[str] | None = None) -> int:
     sug.add_argument("--collection", type=int, required=True, help="deck id (see the URL #/c/<id>)")
     sug.add_argument("--format", default=None, help="defaults to the deck's format")
     sug.add_argument("--top", type=int, default=15)
+    sug.add_argument(
+        "--theme", type=float, default=0.5,
+        help="0 = competitive fit only, 1 = the deck's theme only (default 0.5)",
+    )  # fmt: skip
     ev = sub.add_parser("evaluate", help="hide-cards test of the suggestions")
     ev.add_argument("--format", default="modern")
     ev.add_argument("--hide", type=int, default=3)
     ev.add_argument("--max-test", type=int, default=2000, help="test decks to use (default 2000)")
+    ev.add_argument("--embeddings", action="store_true", help="also test the embedding methods")
+    ev.add_argument(
+        "--unseen", type=float, default=0.0,
+        help="share of cards to treat as never played (e.g. 0.1), the niche-deck case",
+    )  # fmt: skip
     ar = sub.add_parser("archetypes", help="find archetypes by clustering decklists")
     ar.add_argument("--format", default="modern", choices=sorted(FORMATS))
     ar.add_argument(
@@ -415,14 +446,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             return _status()
         if args.command == "suggest":
-            return _suggest(args.collection, args.format, args.top)
+            return _suggest(args.collection, args.format, args.top, args.theme)
         if args.command == "winrates":
             return _winrates(args.format, args.archetype, args.top, args.min_games)
         if args.command == "archetypes" and args.relabel:
             return _relabel(args.format)
         if args.command == "archetypes":
             return _archetypes(args.format, args.merge_distance, args.min_cluster_size, args.show)
-        return _evaluate(args.format, args.hide, args.max_test)
+        return _evaluate(args.format, args.hide, args.max_test, args.unseen, args.embeddings)
     except TopDeckError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

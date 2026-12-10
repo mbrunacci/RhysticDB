@@ -13,10 +13,11 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (144 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (155 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes|winrates`.
+  `evaluate --embeddings [--unseen 0.1]` tests the theme blends; `suggest --theme 0.5`.
   Re-run `archetypes --format X` after importing new data (deck ids change on re-import).
 - Notebook: edit `notebooks/build_metagame.py`, then `uv run python ../notebooks/build_metagame.py`
   writes `notebooks/metagame.ipynb` (committed without outputs: the nbstripout git filter in
@@ -41,9 +42,17 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   winrates (Swiss only; Bradley-Terry archetype strength, shrunk matchups, month-adjusted card
   effects within an archetype). `FormatModel.gap_actions` turns the 5 biggest gaps into
   Reduce/Increase items with cards (curve rows included), playstyle (rule-based z-scores vs the
-  format's archetypes), mana (fitted land-count line, Karsten-style coloured sources).
-- `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search).
-- `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions), search.
+  format's archetypes), mana (fitted land-count line, Karsten-style coloured sources),
+  embeddings (TF-IDF content vectors for every legal card; deck theme, core cards; suggestions
+  blend competitive NPMI fit and theme by log-rank, `theme` 0..1, default 0.5).
+- `api/` collections.py, analysis.py (Suggestions tab), routes.py (Scryfall search), pages.py
+  (tournament deck, archetype and card pages, `/api/compare?a=&b=` with refs c:<id>, m:<id>,
+  a:<format>:<id>). `analysis/compare.py` does the per-60 comparison (lands, MV, curve, tags).
+- `frontend/js/views/` library, collection (tabs: Cards, Mana curve, Tags, Suggestions; notes =
+  the collection's `description`), search, pages.js (routes `#/meta[/fmt]`, `#/meta/<fmt>/a/<id>`,
+  `#/meta/deck/<id>`, `#/card/<oid>[/fmt]`, `#/compare/<a>/<b>`). Tournament decks are read from
+  the meta tables, never stored; "Copy to my decks" creates a normal deck. `ui.js` has shared
+  helpers (`manaCost`, `colorPips`, `creditHtml` adds the TopDeck.gg line when it is a source).
 - `frontend/icons/` mana symbols (W U B R G C), a Land icon and WUBRG.svg, served at `/icons/`;
   used by the Suggestions tab's Mana base tiles and to draw mana costs.
 
@@ -74,9 +83,9 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   Tables: meta_archetype_models, meta_archetypes, meta_deck_archetypes.
 
 ## Current task
-None in progress. Steps 1 to 3 are done (win rates 2026-12-09), plus the Suggestions tab rework
-(deck analysis with playstyle, top 5 Reduce/Increase gaps incl. curve, mana base with land count
-and colour sources, image view, results held after edits until "Recalculate"). Next is step 4.
+None in progress. Steps 1 to 4 are done (embeddings 2026-12-09: theme blend slider in the
+Suggestions tab, theme rows kept out of Reduce; item2vec lost to NPMI and was dropped).
+Hide-cards recall@10 on pioneer: NPMI 88%, 25% theme 83%, 50% theme 59%, popularity 35%.
 
 ## Agreed plan after that (in order)
 1. Done: notebook (`notebooks/`) visualising the metagame analysis: metagame over time, card
@@ -86,6 +95,7 @@ and colour sources, image view, results held after edits until "Recalculate"). N
 3. Done: win rates: archetype win rates + matchup table (Bradley-Terry), card win rates within an
    archetype with Bayesian shrinkage, Swiss rounds only, draws = half a win, confidence intervals.
    Remember the archive is 6 to 18 months old (bans since).
-4. Embeddings (item2vec + tag/text features) and tag-based suggestions for niche decks whose
-   cards never appear in tournament decks; judge every change with the hide-cards test.
-Shelved: cube features. Later ideas: combo finder, card/archetype pages, consistency rating.
+4. Done: embeddings (content vectors from text, types, tags) and theme-aware suggestions for
+   niche decks; judged with the hide-cards test (also with never-played cards hidden).
+Done 2026-12-10: TopDeck credit everywhere, deck notes, Meta/archetype/tournament deck/card pages,
+deck comparison. Shelved: cube features. Later ideas: combo finder, consistency rating.

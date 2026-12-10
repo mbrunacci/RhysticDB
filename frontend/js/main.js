@@ -4,6 +4,7 @@ import { onActiveChange, refreshActive, setActive, state } from "./state.js";
 import { esc, initGlobalUi, toast } from "./ui.js";
 import { renderCollection } from "./views/collection.js";
 import { renderLibrary } from "./views/library.js";
+import { renderArchetype, renderCard, renderCompare, renderMeta, renderMetaDeck } from "./views/pages.js";
 import { renderSearch } from "./views/search.js";
 
 const routes = [
@@ -11,6 +12,11 @@ const routes = [
   [/^#\/decks$/, (root) => renderLibrary(root, "deck"), "decks"],
   [/^#\/cubes$/, (root) => renderLibrary(root, "cube"), "cubes"],
   [/^#\/c\/(\d+)$/, (root, id) => renderCollection(root, Number(id)), null],
+  [/^#\/meta(?:\/([a-z]+))?$/, (root, fmt) => renderMeta(root, fmt), "meta"],
+  [/^#\/meta\/([a-z]+)\/a\/(\d+)$/, (root, fmt, id) => renderArchetype(root, fmt, Number(id)), "meta"],
+  [/^#\/meta\/deck\/(\d+)$/, (root, id) => renderMetaDeck(root, Number(id)), "meta"],
+  [/^#\/card\/([0-9a-f-]+)(?:\/([a-z]+))?$/, (root, oid, fmt) => renderCard(root, oid, fmt), null],
+  [/^#\/compare(?:\/([^/]+))?(?:\/([^/]+))?$/, (root, a, b) => renderCompare(root, a, b), "decks"],
 ];
 
 let cleanup = null;

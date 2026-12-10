@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from rhysticdb import __version__, db
-from rhysticdb.api import analysis, collections
+from rhysticdb.api import analysis, collections, pages
 from rhysticdb.api.routes import router
 from rhysticdb.config import REPO_ROOT, settings
 from rhysticdb.meta.schema import init_meta
@@ -32,6 +32,7 @@ app = FastAPI(title="RhysticDB", version=__version__, lifespan=lifespan)
 app.include_router(router)
 app.include_router(collections.router)
 app.include_router(analysis.router)
+app.include_router(pages.router)
 
 # Serve the static demo page at "/". Mounted last so /api routes win.
 if FRONTEND_DIR.is_dir():

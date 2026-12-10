@@ -45,8 +45,9 @@ def test_analyse(mconn):
     ]
     assert "Mountain" not in names  # basic lands are never suggested
     top = result["suggestions"][0]
-    assert top["because"][0]["name"] == "Lightning Bolt" and 0 < top["share"] <= 1
-    assert all(b["name"] != "Mountain" for s in result["suggestions"] for b in s["because"])
+    assert top["because"][0] == "Lightning Bolt" and 0 < top["share"] <= 1
+    assert 0 < top["competitive"] <= 100 and top["on_theme"] is not None
+    assert all(b != "Mountain" for s in result["suggestions"] for b in s["because"])
     assert result["unplayed"] == [{"oracle_id": "dwarves", "name": "Seven Dwarves"}]
     assert result["comparison"]["rows"]
 

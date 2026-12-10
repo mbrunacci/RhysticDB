@@ -61,8 +61,8 @@ backend/src/rhysticdb/
 - [x] Oracle tag breakdown per deck (Scryfall Tagger data, with roll-up into parent tags).
   A good starting point for the synergy work in Phase 3: tags give a vocabulary for
   "what a card does" that we can compare across decks.
-- Ideas next: deck notes/description field in the UI, sample hand, import from a
-  Moxfield/CubeCobra URL, compare the tag profile of two decks.
+- [x] Deck notes, compare two decks (or a deck and an archetype) per 60 cards.
+- Ideas next: sample hand, import from a Moxfield/CubeCobra URL.
 
 ### Phase 2: Decklists and cube lists
 - [x] Tournament decklists with match results: TopDeck.gg API (needs key) and the
@@ -86,9 +86,9 @@ Done (whiteboard steps 1 to 3):
   missing typical cards in the Suggestions tab. See docs/METAGAME.md.
 
 Next (whiteboard step 4 onwards):
-- Tag-based suggestions for niche decks whose cards never show up in tournament decks
-  (functional "cards like this" from oracle tags and text), blended with co-occurrence.
-- Embeddings (item2vec on decklists + tag features) and a hybrid scorer, judged by the hide-cards test.
+- Done: card embeddings from rules text, types and tags; deck theme and core cards protected
+  from cuts; suggestions blend competitive fit and theme with a slider (item2vec tested and
+  dropped: it lost to NPMI). See docs/METAGAME.md.
 - Done: win rates (archetypes, matchups, cards within an archetype), see docs/METAGAME.md.
 - Done: curve gaps, land count and colour source suggestions; playstyles in archetype names.
 - Combo detection from combo data (Commander Spellbook) to fix the playstyles it misses.
@@ -105,7 +105,8 @@ Next (whiteboard step 4 onwards):
 
 ### Phase 4: Frontend
 - Once we know the product, decide whether to keep plain JS or move to a framework.
-- Card pages, deck input box ("paste a decklist, get suggestions"), format selector.
+- [x] Card, archetype and tournament deck pages (2026-12-10).
+- Deck input box ("paste a decklist, get suggestions"), format selector.
 
 ## Open questions
 - Which format(s) do we focus on first? (Modern? Pauper? Cube?)

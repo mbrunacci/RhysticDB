@@ -16,8 +16,8 @@ def _card(oracle_id, name, type_line, legal=(), banned=(), restricted=(), **extr
         "mana_cost": extra.pop("mana_cost", ""),
         "cmc": extra.pop("cmc", 0),
         "oracle_text": extra.pop("oracle_text", ""),
-        "colors": extra.pop("colors", []),
-        "color_identity": [],
+        "colors": extra.get("colors", []),
+        "color_identity": extra.pop("color_identity", extra.pop("colors", [])),
         "keywords": [],
         "legalities": legalities,
         "image_uris": {

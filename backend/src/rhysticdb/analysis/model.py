@@ -7,21 +7,52 @@ format's model automatically when new tournament data has been imported.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 from functools import partial
 
+import numpy as np
+
 from rhysticdb.analysis import mana, playstyle
 from rhysticdb.analysis.archetypes import ArchetypeModel
 from rhysticdb.analysis.benchmark import ProfileIndex, gap_report
 from rhysticdb.analysis.cooccurrence import CoOccurrence
+from rhysticdb.analysis.embeddings import CardSpace
 from rhysticdb.analysis.features import CardFeatures, Deck, profile
 from rhysticdb.analysis.winrates import WinRates, load_matches
 from rhysticdb.decks.formats import legality
 from rhysticdb.decks.stats import CURVE_BUCKETS
 from rhysticdb.meta.importer import load_decks
+
+# A deck's core cards: its most on-theme spells (cosine with the rest's theme at least
+# CORE_MIN, and at least CORE_SHARE of the most on-theme card's).
+CORE_MIN = 0.15
+CORE_SHARE = 0.5
+
+
+def _top_pct(scaled: float) -> float:
+    """A scaled score (log(N / rank)) as "top x%" of the candidates."""
+    return round(100 * math.exp(-scaled), 1)
+
+
+def _core_share(deck: Deck, cards: list[str], core: set[str]) -> float:
+    copies = sum(deck[c] for c in cards)
+    return sum(deck[c] for c in cards if c in core) / copies if copies else 0.0
+
+
+def legal_pool(conn: sqlite3.Connection, fmt: str) -> list[str]:
+    """Every card legal (or restricted) in a format, from the local card database."""
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT oracle_id FROM cards "
+            "WHERE json_extract(legalities, ?) IN ('legal', 'restricted')",
+            (f"$.{fmt}",),
+        )
+    ]
 
 
 @dataclass
@@ -36,6 +67,7 @@ class FormatModel:
     archetypes: ArchetypeModel | None = None
     winrates: WinRates | None = None
     land_model: mana.LandModel | None = None
+    space: CardSpace | None = None
 
     @classmethod
     def build(cls, conn: sqlite3.Connection, fmt: str) -> FormatModel:
@@ -50,11 +82,20 @@ class FormatModel:
             feats.add(conn, {s["oracle_id"] for a in archetypes.archetypes for s in a.signature})
         winrates = WinRates.build(load_matches(conn, fmt)) if archetypes else None
         land_model = mana.LandModel.fit([decks[ids[0]] for ids, *_ in index.lists], feats)
+        # Card embeddings for every legal card, played or not (for niche decks).
+        feats.add(conn, legal_pool(conn, fmt))
+        legal = ("legal", "restricted")
+        pool = {c: info for c, info in feats.info.items()
+                if legality(info, fmt) in legal and not feats.is_basic_land(c)}  # fmt: skip
+        space = CardSpace.build(pool, feats.tags, feats.tag_labels) if pool else None
         return cls(fmt, decks, feats, cooc, index, time.monotonic() - start, key, archetypes,
-                   winrates, land_model)  # fmt: skip
+                   winrates, land_model, space)  # fmt: skip
 
-    def analyse(self, conn: sqlite3.Connection, deck: Deck, top: int = 20) -> dict:
-        """Synergy, suggested cards and the comparison with similar decks."""
+    def analyse(
+        self, conn: sqlite3.Connection, deck: Deck, top: int = 20, theme: float = 0.5
+    ) -> dict:
+        """Synergy, suggested cards and the comparison with similar decks. `theme` (0 to 1)
+        balances suggestions between competitive fit (0) and the deck's own theme (1)."""
         missing = [c for c in deck if c not in self.feats.info]
         if missing:  # the user's deck may hold cards no tournament deck plays
             self.feats.add(conn, missing)
@@ -67,16 +108,27 @@ class FormatModel:
                 and not self.feats.is_basic_land(oid)
             )
 
+        colors = self.colors(deck)
+
+        def suggestable(oid: str) -> bool:  # legal, and within the deck's colours
+            ident = set((self.feats.info.get(oid) or {}).get("color_identity") or ())
+            return allowed(oid) and (not colors or ident <= colors)
+
         # Basic lands are in almost every deck, so they say little about which cards fit:
         # leave them out of the evidence (unless the deck is nothing but basics).
         evidence = [c for c in deck if not self.feats.is_basic_land(c)] or list(deck)
-        # A long list of candidates: the top ones are the general suggestions, and the gap
-        # rows below pick the best candidates that carry the tag they ask for.
+        # Co-occurrence alone, for the lands of the mana base.
         candidates = self.cooc.recommend(evidence, top=600, allow=allowed)
-        suggestions = candidates[:top]
+        # Competitive fit blended with the theme: the general suggestions are the top ones,
+        # and the gap rows below pick the best of them that carry the tag they ask for.
+        ranked = self.rank(deck, evidence, theme, suggestable)
         unknown = [c for c in deck if not self.cooc.count.get(c)]
         comparison = gap_report(deck, self.index, self.feats)
-        gaps = self.gap_actions(deck, comparison, candidates, allowed)
+        theme_info, core, theme_tags = self.theme_report(deck)
+        gaps, kept = self.gap_actions(deck, comparison, ranked, allowed, core=core,
+                                      theme_tags=theme_tags, protect=theme > 0)  # fmt: skip
+        if theme_info:
+            theme_info["kept"] = kept
         fills = {}  # suggested card -> labels of the "increase" gaps it helps with
         for g in gaps:
             if g["direction"] == "increase":
@@ -85,29 +137,76 @@ class FormatModel:
         return {
             "format": self.fmt,
             "decks": len(self.decks),
+            "theme_weight": theme,
             "synergy": self.cooc.deck_synergy(deck),
             "unplayed": [{"oracle_id": c, "name": self.feats.name(c)} for c in unknown],
             "suggestions": [
                 {
-                    "oracle_id": s.oracle_id,
-                    "name": self.feats.name(s.oracle_id),
-                    "image_normal": (self.feats.info.get(s.oracle_id) or {}).get("image_normal"),
-                    "score": round(s.score, 3),
-                    "decks": s.decks,
-                    "share": round(s.decks / len(self.decks), 4) if self.decks else 0,
-                    "because": [
-                        {"name": self.feats.name(c), "npmi": round(v, 2)} for c, v in s.because
-                    ],  # fmt: skip
-                    "fills": fills.get(s.oracle_id, []),
+                    **s,
+                    "share": round(s["decks"] / len(self.decks), 4) if self.decks else 0,
+                    "fills": fills.get(s["oracle_id"], []),
                 }
-                for s in suggestions
-            ],
+                for s in ranked[:top]
+            ],  # fmt: skip
             "comparison": comparison,
             "gaps": gaps,
+            "theme": theme_info,
             "archetypes": self.closest_archetypes(deck),
             "playstyle": self.playstyle(deck),
             "mana": self.mana_report(deck, comparison, candidates, allowed),
         }
+
+    def colors(self, deck: Deck) -> set[str]:
+        """The deck's colour identity (all its cards together)."""
+        return {x for c in deck for x in (self.feats.info.get(c) or {}).get("color_identity") or ()}
+
+    def rank(self, deck: Deck, evidence: list[str], weight: float, ok, n: int = 600) -> list:
+        """Cards to add, best first: competitive fit and theme blended (embeddings.py).
+        Each says how it ranks on both sides ("top 2%") and why: the deck cards tournament
+        decks play it with, and the theme features it shares."""
+        sp = self.space
+        if sp is None:  # no card pool (no card database): co-occurrence only
+            return [self._card(s.oracle_id, score=round(s.score, 3), fit=round(s.score, 3),
+                               decks=s.decks, because=[self.feats.name(c) for c, _ in s.because],
+                               competitive=None, on_theme=None, shares=[])
+                    for s in self.cooc.recommend(evidence, top=n, allow=ok)]  # fmt: skip
+        mask = np.array([c not in deck and ok(c) for c in sp.ids], dtype=bool)
+        fit = sp.cooc_fit(self.cooc, evidence)
+        centroid = sp.theme(deck, self.feats.is_land)
+        score, f, t = sp.blend(fit, centroid, mask, weight)
+        out = []
+        for j in np.argsort(-score)[:n]:
+            if not mask[j]:
+                break
+            c = sp.ids[j]
+            out.append(self._card(
+                c, score=round(float(score[j]), 3), fit=round(float(fit[j]), 3),
+                decks=self.cooc.count.get(c, 0), because=self._because(c, evidence),
+                competitive=_top_pct(f[j]), on_theme=_top_pct(t[j]),
+                shares=sp.shared(c, centroid) if centroid is not None else [],
+            ))  # fmt: skip
+        return out
+
+    def _because(self, oid: str, evidence: list[str], n: int = 3) -> list[str]:
+        """The deck cards tournament decks play a card with most (positive NPMI)."""
+        pairs = [(self.cooc.npmi(oid, d), d) for d in evidence if d != oid]
+        pairs = sorted(((v, d) for v, d in pairs if v and v > 0), reverse=True)[:n]
+        return [self.feats.name(d) for _, d in pairs]
+
+    def theme_report(self, deck: Deck) -> tuple[dict | None, set[str], set[str]]:
+        """The deck's theme in words, its core cards (the most on-theme spells) and the tags
+        that weigh most in it. Core cards and theme tags are protected from "Reduce"."""
+        sp = self.space
+        centroid = sp.theme(deck, self.feats.is_land) if sp else None
+        if centroid is None:
+            return None, set(), set()
+        scores = sp.theme_scores(deck, self.feats.is_land)
+        best = max(scores.values(), default=0.0)
+        core = {c for c, v in scores.items() if v >= max(CORE_MIN, CORE_SHARE * best)}
+        cards = sorted((self._card(c, quantity=deck[c], on_theme=scores[c]) for c in core),
+                       key=lambda c: (-c["on_theme"], c["name"]))  # fmt: skip
+        info = {"features": sp.top_features(centroid, 8), "core": cards}
+        return info, core, sp.theme_tags(centroid)
 
     def _matches(self, key: str, tag_ids: list[str], oid: str) -> bool:
         """Whether a card counts towards a comparison row (lands, mana value or tags)."""
@@ -131,38 +230,62 @@ class FormatModel:
         self,
         deck: Deck,
         comparison: dict,
-        candidates: list,
+        ranked: list[dict],
         allowed,
         top: int = 5,
         per_gap: int = 30,
-    ) -> list[dict]:
+        core: set[str] = frozenset(),
+        theme_tags: set[str] = frozenset(),
+        protect: bool = False,
+    ) -> tuple[list[dict], list[dict]]:
         """The `top` comparison rows furthest outside the similar decks' range, each with the
         cards that act on it: for "reduce", the deck's own cards of that kind, least
-        connected to the rest of the deck first; for "increase", suggested cards of that
-        kind (by fit with the deck), topped up from the most similar lists if needed."""
-        out = []
+        connected to the rest of the deck first (core cards last); for "increase", suggested
+        cards of that kind (ranked), topped up from the most similar lists if needed.
+
+        With `protect`, a "reduce" row that is the deck's theme (one of its theme tags, or
+        mostly core cards) is not a suggestion: it is returned in the second list instead,
+        as what makes the deck different on purpose."""
+        out, kept = [], []
         others = [c for c in deck if not self.feats.is_basic_land(c)]
-        for row in [r for r in comparison["rows"] if r["outside"] > 0][:top]:
+        for row in [r for r in comparison["rows"] if r["outside"] > 0]:
+            if len(out) >= top:
+                break
             key, tags = row["key"], row["tag_ids"]
             direction = "reduce" if row["you"] > row["high"] else "increase"
             if direction == "reduce":
                 mine = [c for c in deck if self._matches(key, tags, c)]
-                cards = [self._card(c, quantity=deck[c], fit=self._fit(c, others)) for c in mine]
+                if protect and self._is_theme(deck, row, mine, core, theme_tags):
+                    own = [self._card(c, quantity=deck[c]) for c in mine]
+                    kept.append({**row, "direction": direction, "cards": own})
+                    continue
+                cards = [self._card(c, quantity=deck[c], fit=self._fit(c, others),
+                                    core=c in core) for c in mine]  # fmt: skip
                 if key == "mv":  # cutting expensive spells lowers the average most
-                    cards.sort(key=lambda c: (-c["cmc"], c["name"]))
-                else:  # None (no data) after the known ones, weakest fit first
-                    cards.sort(key=lambda c: (c["fit"] is None, c["fit"] or 0, c["name"]))
+                    cards.sort(key=lambda c: (c["core"], -c["cmc"], c["name"]))
+                else:  # core cards last; None (no data) after the known ones; weakest first
+                    cards.sort(key=lambda c: (c["core"], c["fit"] is None, c["fit"] or 0,
+                                              c["name"]))  # fmt: skip
             else:
                 ok = partial(self._raises, key, tags, row["you"])
-                cards = [
-                    self._card(s.oracle_id, fit=round(s.score, 3), decks=s.decks,
-                               because=[self.feats.name(c) for c, _ in s.because])
-                    for s in candidates if ok(s.oracle_id)
-                ][:per_gap]  # fmt: skip
+                cards = [c for c in ranked if ok(c["oracle_id"])][:per_gap]
                 if len(cards) < top:
                     cards += self._from_neighbours(comparison, deck, ok, allowed, cards)
             out.append({**row, "direction": direction, "cards": cards[:per_gap]})
-        return out
+        return out, kept
+
+    def _is_theme(self, deck, row, mine, core, theme_tags) -> bool:
+        """Whether a tag row is the deck's theme: one of its tags weighs much in the theme,
+        or its cards are clearly more often core cards than the deck's spells in general
+        (at least half, and 15 points above the deck's share; a tribal deck whose spells
+        are nearly all core keeps getting advice on the rest)."""
+        if not row["tag_ids"] or not mine:
+            return False
+        if set(row["tag_ids"]) & theme_tags:
+            return True
+        spells = [c for c in deck if not self.feats.is_land(c)]
+        overall = _core_share(deck, spells, core)
+        return _core_share(deck, mine, core) >= max(0.5, overall + 0.15)
 
     def _raises(self, key: str, tags: list[str], you: float, oid: str) -> bool:
         """Whether adding the card moves the deck up on a row (for mana value: above average)."""

@@ -59,13 +59,16 @@ uv run python -m rhysticdb.meta winrates --format modern --archetype 139 # its c
 - **suggest** ranks cards for one of your decks (its format must have imported decks):
   - *Synergy*: average NPMI of the deck's card pairs, -1 to 1 (how much more often than chance
     competitive decks play these cards together), and how many pairs we have data for.
-  - *Suggested cards*: legal, non-basic cards that are most often played with your cards,
+  - *Suggested cards*: legal, non-basic cards in your colours, ranked by competitive fit and
+    your deck's theme (`--theme`, 0 to 1, default 0.5; see "Competitive fit and theme" below),
     with the cards that pull each suggestion in.
   - *Compared with similar decks*: lands, average mana value and functional tags (removal,
     card draw...) where your deck is outside the typical range of its 25 most similar decks.
 - **evaluate** runs the hide-cards test (on up to 2,000 test decks, `--max-test` to change): hide 3 cards from real decks and check whether the
   suggestions find them, against a "most popular cards" baseline. Any change to the
-  recommender should improve these numbers.
+  recommender should improve these numbers. `--embeddings` adds the theme blends (25%, 50%,
+  75%, theme only); `--unseen 0.1` treats a random 10% of cards as never played and hides only
+  those (the niche-deck case, where co-occurrence can't help).
 
 - **archetypes** groups the format's decklists into archetypes and stores them (about 45 s
   for pioneer, 2.5 min for modern). Run it again after importing new data. Options:
@@ -150,8 +153,55 @@ API: `GET /api/meta/{format}/winrates` (table plus a matchup grid) and
 
 This flatters the method: Modern archetypes are stable and many players run near-identical
 lists. Niche decks get weaker suggestions, especially when their cards never appear in the
-imported decks (the Suggestions tab lists those). Tag-based suggestions (plan step 4) are meant
-for exactly that case.
+imported decks (the Suggestions tab lists those). The theme side below is meant for that case.
+
+## Competitive fit and theme (card embeddings)
+
+`analysis/embeddings.py`. Co-occurrence alone pushes a niche deck towards what tournament decks
+do: it suggested generic white staples (Werefox Bodyguard, Elvish Mystic) to a Cat deck and
+Affinity artifacts to a Simic +1/+1 counters deck, and its Reduce gaps told the Cat deck to cut
+Brimaz and Arahbo ("repeatable creature tokens") because tournament decks play fewer of them.
+
+Every legal card now gets a content vector, what the card *is*: rules text (words and word
+pairs, its own name replaced, reminder text dropped), types and creature types, keywords and
+Scryfall Tagger tags, weighted by TF-IDF (rare features count more). Cards no tournament deck
+plays get one too. Then:
+- **Theme**: the average vector of the deck's spells. The Cat deck's reads "Cat, repeatable
+  creature tokens, ..."; the Simic deck's "+1/+1 counters matter, evolve, ...".
+- **Core cards**: the deck's most on-theme spells (cosine with the other spells' theme at least
+  0.15 and half the best card's). A Reduce gap that is the theme (one of the theme's 10 heaviest
+  tags, or mostly core cards, clearly more than the deck's spells overall) is not suggested as
+  a cut: the tab lists it under "Your deck's theme" as a difference kept on purpose. In other
+  Reduce lists core cards come last, marked "theme".
+- **Suggestions** blend two rankings: competitive fit (average NPMI with your cards) and theme
+  (cosine with your theme), each turned into log(N / rank) so the balance is fair: at 50/50 a
+  card ranked 30th on both sides beats one ranked 1st and 2000th. A slider in the tab picks the
+  balance: Competitive, Mostly competitive, Balanced (default), Mostly on theme, On theme.
+  Competitive turns the theme protection off. Only cards within the deck's colours are
+  suggested. Each card shows its rank on both sides ("competitive top 2%, theme top 0.5%") and
+  the theme features it shares.
+
+Hide-cards test (1,000 test decks, recall@10 = share of hidden cards found in the top 10):
+
+| method | pioneer | modern | pioneer, never-played cards hidden |
+|---|---|---|---|
+| co-occurrence | 88% | 83% | 0% |
+| 25% theme | 83% | 74% | 0% |
+| 50% theme (default) | 59% | 51% | 0% |
+| 75% theme | 11% | 13% | |
+| theme only | 3% | 3% | 4% |
+| most popular cards | 35% | 35% | 0% |
+| item2vec (dropped) | 43% | 41% | 0.5% |
+
+Read it this way: tournament decks follow the metagame, not a theme, so the more the theme
+weighs, the less the test can reward it; at 50% it still beats "most popular" clearly. When
+the hidden cards were never played, only the theme finds any. On real niche decks the
+balanced setting mixes both (Cat deck: Elvish Mystic, Werefox Bodyguard and Kellan next to
+Regal Caracal, Savai Sabertooth and Prowling Caracal; Goblins stays all Goblins).
+
+Item2vec (co-play vectors from PPMI + truncated SVD, the linear-algebra form of word2vec, with
+a ridge regression from content to predict vectors for unplayed cards) was tried first and
+lost to plain NPMI on every test, so it was dropped.
 
 Speed: building a format's model takes 15 to 20 s for 53k decks; the server does it in the
 background at start-up and again whenever new data is imported. After that one analysis
@@ -160,15 +210,18 @@ takes about 0.4 s.
 ## The Suggestions tab
 
 Top to bottom:
+- **Balance slider** (top right): Competitive to On theme, see "Competitive fit and theme".
 - **Deck analysis**: synergy (average NPMI of the deck's card pairs, -1 to 1), the share of
-  pairs with data, and the closest archetype with its win rate, best and worst matchups and the
+  pairs with data, the playstyle, the deck's theme (features, core cards, differences kept on
+  purpose), and the closest archetype with its win rate, best and worst matchups and the
   cards its decks play that yours doesn't.
 - **Top 5 suggestions**: the five measurements (lands, average mana value, tags) furthest
   outside the range of the 25 most similar distinct lists, per 60 cards. Each says
   "Reduce" or "Increase" and lists cards: for Reduce your own cards of that kind, least
-  connected to the rest of the deck first (lowest average NPMI), with -1 / Remove buttons;
-  for Increase suggested cards of that kind by fit, topped up from the similar lists. Five
-  shown, the rest behind "Show more".
+  connected to the rest of the deck first (lowest average NPMI, core cards last), with
+  -1 / Remove buttons; for Increase suggested cards of that kind, ranked like the suggestions,
+  topped up from the similar lists. Five shown, the rest behind "Show more". Rows that are
+  the deck's theme are skipped (unless the slider is on Competitive).
 - **Mana base** (`analysis/mana.py`):
   - *Lands*: a line fitted on the format's tournament lists, per 60 cards: lands = a + b x
     average mana value + c x cheap card draw and ramp (mana value 2 or less). On pioneer it
@@ -186,9 +239,9 @@ Top to bottom:
   demanding card highlighted (click for details). Lands to add or cut appear under the row.
 - **Curve**: spells per mana value (1-drops, 2-drops...) are compared like tags and can appear
   in the top 5.
-- **More cards that fit**: cards tournament decks play together with yours (co-occurrence only,
-  no tags), with the cards of yours that pull each in; a chip marks a card that also fills an
-  Increase gap.
+- **More cards that fit**: cards in your colours ranked by competitive fit and theme (the
+  slider), with the cards of yours that pull each in, both ranks and the theme features it
+  shares; a chip marks a card that also fills an Increase gap.
 - All measurements, in a collapsed table.
 
 Suggested cards show as images; the page's Show list / Show images button switches the
@@ -230,7 +283,8 @@ import reports many decks without lists, look at one raw response and adjust
 | `analysis/features.py` | deck profile: curve, lands, average mana value, tag counts |
 | `analysis/cooccurrence.py` | NPMI synergy, deck synergy score, card suggestions |
 | `analysis/benchmark.py` | nearest similar decks and the gap report |
-| `analysis/evaluate.py` | the hide-cards test |
+| `analysis/evaluate.py` | the hide-cards test (plus theme blends and never-played cards) |
+| `analysis/embeddings.py` | card content vectors, deck theme, core cards, competitive/theme blend |
 | `analysis/archetypes.py` | clustering into archetypes, naming, placing a deck among them |
 | `analysis/winrates.py` | archetype, matchup and card win rates (Bradley-Terry, shrinkage) |
 | `analysis/playstyle.py` | Aggro / Midrange / Control / Ramp / Combo from deck numbers |

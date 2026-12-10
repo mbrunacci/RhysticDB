@@ -446,7 +446,9 @@ pd.DataFrame({labels[m]: result[m] for m in ("cooccurrence", "popularity")}).T""
     md("""## 8. Suggestions for one of your decks
 
 The same analysis as the Suggestions tab in the app, for the deck `EXAMPLE_DECK_ID`, in its
-own format (or `FORMAT` if it has none)."""),
+own format (or `FORMAT` if it has none). `THEME` is the app's slider: 0 ranks cards by
+competitive fit only (what tournament decks play with yours), 1 by your deck's theme only
+(rules text, creature types, tags), 0.5 balances the two."""),
     code("""deck_row = conn.execute(
     "SELECT * FROM collections WHERE id = ?", (EXAMPLE_DECK_ID,)
 ).fetchone()
@@ -455,7 +457,8 @@ mine = {r["oracle_id"]: r["quantity"] for r in conn.execute(
     "SELECT oracle_id, SUM(quantity) AS quantity FROM collection_cards "
     "WHERE collection_id = ? AND board = 'main' GROUP BY oracle_id", (EXAMPLE_DECK_ID,))}
 model = FormatModel.build(conn, deck_format)
-analysis = model.analyse(conn, mine, top=15)
+THEME = 0.5
+analysis = model.analyse(conn, mine, top=15, theme=THEME)
 syn = analysis["synergy"]
 print(f"{deck_row['name'] if deck_row else 'deck'} ({deck_format}), {sum(mine.values())} cards, "
       f"compared with {analysis['decks']:,} decklists")
@@ -464,6 +467,9 @@ if syn["synergy"] is not None:
           f"{syn['coverage']:.0%} of card pairs")
 if analysis["unplayed"]:
     print("Not in any tournament deck:", ", ".join(c["name"] for c in analysis["unplayed"]))
+if analysis["theme"]:
+    print("Theme:", ", ".join(analysis["theme"]["features"]))
+    print("Core cards:", ", ".join(c["name"] for c in analysis["theme"]["core"]))
 for a in analysis["archetypes"]:
     played = sum(c["in_deck"] for c in a["cards"])
     print(f"Archetype {a['label']}: {a['similarity']:.0%} similar "
@@ -471,18 +477,19 @@ for a in analysis["archetypes"]:
           f"plays {played} of its {len(a['cards'])} typical cards")
 
 sugg = pd.DataFrame(analysis["suggestions"])
-sugg["why"] = sugg["because"].map(lambda b: ", ".join(f"{x['name']} ({x['npmi']:+.2f})" for x in b))
+sugg["why"] = sugg["because"].map(", ".join)
+sugg["shares"] = sugg["shares"].map(", ".join)
 fig = go.Figure(go.Bar(
     y=sugg["name"], x=sugg["score"], orientation="h", marker_color=SERIES[0],
-    customdata=sugg[["share", "why"]],
-    hovertemplate="%{y}<br>fit %{x:.3f}, in %{customdata[0]:.1%} of decks"
-                  "<br>with %{customdata[1]}<extra></extra>",
+    customdata=sugg[["competitive", "on_theme", "why", "shares"]],
+    hovertemplate="%{y}<br>competitive top %{customdata[0]}%, theme top %{customdata[1]}%"
+                  "<br>with %{customdata[2]}<br>shares %{customdata[3]}<extra></extra>",
 ))
-fig.update_layout(title="Suggested cards (fit = average NPMI with your cards)",
-                  yaxis=dict(autorange="reversed"), xaxis_title="fit", height=520,
+fig.update_layout(title=f"Suggested cards ({THEME:.0%} theme; score = blended log-rank)",
+                  yaxis=dict(autorange="reversed"), xaxis_title="score", height=520,
                   margin=dict(l=220))
 fig.show()
-sugg[["name", "score", "decks", "share", "why"]]"""),
+sugg[["name", "competitive", "on_theme", "fit", "decks", "why", "shares"]]"""),
     code("""comparison = pd.DataFrame(analysis["comparison"]["rows"])
 print(f"Per {analysis['comparison']['per']} cards, against the "
       f"{len(analysis['comparison']['neighbours'])} most similar lists "

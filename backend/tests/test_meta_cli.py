@@ -63,7 +63,7 @@ def test_suggest(filled_db, capsys):
     service.import_text(filled_db, deck["id"], "4 Lightning Bolt\n20 Mountain")
     assert main(["suggest", "--collection", str(deck["id"])]) == 0
     out = capsys.readouterr().out
-    suggestions = out.split("Suggested cards:")[1].split("Per 60 cards")[0]
+    suggestions = out.split("could add):")[1].split("Per 60 cards")[0]
     first = suggestions.strip().splitlines()[0]
     assert "Fire // Ice" in first or "Relentless Rats" in first
     names = [line.split("  in ")[0] for line in suggestions.strip().splitlines()]
