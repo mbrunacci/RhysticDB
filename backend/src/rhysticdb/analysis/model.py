@@ -224,7 +224,8 @@ class FormatModel:
     def _card(self, oid: str, **extra) -> dict:
         info = self.feats.info.get(oid) or {}
         return {"oracle_id": oid, "name": self.feats.name(oid), "cmc": info.get("cmc") or 0,
-                "image_normal": info.get("image_normal"), **extra}  # fmt: skip
+                "image_normal": info.get("image_normal"), "image_back": info.get("image_back"),
+                **extra}  # fmt: skip
 
     def gap_actions(
         self,

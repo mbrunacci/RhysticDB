@@ -23,7 +23,16 @@ from rhysticdb.meta.importer import summary
 
 router = APIRouter(prefix="/api")
 
-CARD_FIELDS = ("oracle_id", "name", "mana_cost", "cmc", "type_line", "image_normal", "colors")
+CARD_FIELDS = (
+    "oracle_id",
+    "name",
+    "mana_cost",
+    "cmc",
+    "type_line",
+    "image_normal",
+    "image_back",
+    "colors",
+)
 
 
 def _cards(conn: sqlite3.Connection, oids) -> dict[str, dict]:
@@ -273,6 +282,7 @@ def _played_with(model: FormatModel, oid: str, top: int = 15, min_together: int 
             "npmi": round(v, 2),
             "together": nab,
             "image_normal": (model.feats.info.get(o) or {}).get("image_normal"),
+            "image_back": (model.feats.info.get(o) or {}).get("image_back"),
         }
         for v, o, nab in pairs[:top]
     ]
@@ -300,6 +310,7 @@ def _similar(model: FormatModel, oid: str, card: dict, top: int = 12) -> list[di
                 "oracle_id": other,
                 "name": info.get("name", other),
                 "image_normal": info.get("image_normal"),
+                "image_back": info.get("image_back"),
                 "similarity": round(float(sim[j]), 2),
                 "decks": model.cooc.count.get(other, 0),
                 "shares": sp.shared(other, row),

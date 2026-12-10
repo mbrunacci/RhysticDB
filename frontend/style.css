@@ -103,7 +103,9 @@ table.library { width: 100%; border-collapse: collapse; }
 .modal-box { background: var(--panel); padding: 1.25rem; border-radius: 12px; max-width: 760px; width: 92vw; max-height: 90vh; overflow: auto; position: relative; }
 .modal-close { position: absolute; top: 0.5rem; right: 0.5rem; background: transparent; color: var(--muted); font-size: 1.3rem; }
 .card-details { display: flex; gap: 1.25rem; }
-.card-details img { width: 260px; height: auto; border-radius: 12px; flex-shrink: 0; }
+/* align-self: in a flex row an image is stretched to the row's height by default, which made
+   cards with long text (double-faced ones) look squashed. */
+.card-details img { width: 260px; height: auto; align-self: flex-start; border-radius: 12px; flex-shrink: 0; }
 .card-details pre { white-space: pre-wrap; font-family: inherit; }
 .legal { display: flex; flex-wrap: wrap; gap: 0.3rem; font-size: 0.75rem; }
 .leg { padding: 0.15rem 0.4rem; border-radius: 4px; background: var(--panel-2); }
@@ -288,3 +290,45 @@ table.wide { width: 100%; }
 .notes summary { cursor: pointer; color: var(--muted); }
 .notes textarea { width: 100%; min-height: 6rem; margin-top: 0.4rem; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; font: inherit; resize: vertical; }
 .notes .saved { font-size: 0.8rem; color: var(--muted); margin-left: 0.5rem; }
+
+/* Tournament deck buttons: square corners, a deck icon and an accent edge, unlike the round
+   card chips. */
+.deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.5rem; margin: 0.5rem 0 1rem; }
+.deck-btn { position: relative; display: flex; align-items: stretch; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; }
+.deck-btn:hover { border-color: var(--accent); filter: brightness(1.12); }
+.deck-btn > a:first-child { flex: 1; display: flex; gap: 0.6rem; align-items: center; padding: 0.45rem 0.6rem; color: var(--text); text-decoration: none; min-width: 0; }
+.deck-icon { width: 22px; height: 22px; flex: none; fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; }
+.deck-text { display: flex; flex-direction: column; min-width: 0; }
+.deck-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-side { align-self: center; padding: 0 0.6rem; color: var(--muted); }
+.deck-side:hover { color: var(--accent); }
+
+/* Double-faced cards: the image sits in a box with a round flip button in the bottom right. */
+.card-img { position: relative; display: block; }
+.card-img > img { width: 100%; height: auto; display: block; border-radius: inherit; }
+.card-details .card-img { width: 260px; flex-shrink: 0; align-self: flex-start; border-radius: 12px; }
+.mini .card-img, .tile .card-img { border-radius: 6px; }
+.flip { position: absolute; right: 2.5%; bottom: 1.5%; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 22, 26, 0.82); border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); opacity: 0.85; }
+.flip:hover { opacity: 1; filter: none; background: var(--accent); }
+.flip svg { width: 18px; height: 18px; fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.25s; }
+.card-img.back .flip svg { transform: rotate(180deg); }
+.small-grid .flip, .mini .flip { width: 24px; height: 24px; }
+.small-grid .flip svg, .mini .flip svg { width: 14px; height: 14px; }
+
+/* Tabs that are links (format tabs on the Meta page), same look as the deck page's tabs */
+.tabs a { padding: 0.5rem 0.9rem; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+.tabs a:hover { color: var(--text); }
+.tabs a.current { color: var(--text); border-bottom-color: var(--accent); }
+
+/* Building menu in the header, and the status on a deck's page */
+.build-menu { position: relative; }
+.build-menu summary { cursor: pointer; padding: 0.4rem 0.7rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; max-width: 16rem; }
+.build-menu ul { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 16rem; margin: 0; padding: 0.3rem; list-style: none; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.build-menu li { display: flex; align-items: center; gap: 0.3rem; border-radius: 6px; }
+.build-menu li:hover, .build-menu li.current { background: var(--panel-2); }
+.build-menu .pick { flex: 1; text-align: left; background: transparent; color: var(--text); padding: 0.4rem 0.6rem; }
+.build-menu .pick.muted { color: var(--muted); }
+.build-status { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; }
+.badge.uc { text-transform: none; white-space: nowrap; }
+.badge.uc button { background: none; color: inherit; padding: 0 0.15rem; font-size: 1rem; line-height: 1; }

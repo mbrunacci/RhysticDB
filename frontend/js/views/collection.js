@@ -1,7 +1,7 @@
 // Deck / cube viewer and editor.
 import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
-import { attachAutocomplete, esc, openCardModal, openModal, toast } from "../ui.js";
+import { attachAutocomplete, cardImage, esc, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
 import { releaseSuggestions, renderSuggestions, suggestionViewLabel, toggleSuggestionView } from "./suggestions.js";
 import { renderTags } from "./tags.js";
@@ -114,7 +114,7 @@ export async function renderCollection(root, id) {
   function tileHtml(c) {
     return `
       <div class="tile" data-oid="${esc(c.oracle_id)}" data-board="${c.board}">
-        ${c.image_normal ? `<img src="${esc(c.image_normal)}" alt="${esc(c.name)}" loading="lazy" data-act="details" />` : `<div class="noimg" data-act="details">${esc(c.name)}</div>`}
+        ${cardImage(c, `data-act="details"`)}
         <div class="tile-bar">
           <span class="have">${c.quantity}x</span><span class="spacer"></span>
           <button class="icon" data-act="dec" title="One less">−</button>
@@ -141,22 +141,23 @@ export async function renderCollection(root, id) {
       </section>`;
   }
 
+  // Under construction or not, and whether Search adds cards here.
+  function statusHtml() {
+    if (!d.under_construction) return `<button data-build="start" class="secondary" title="Put it in the Building menu, so Search adds cards here">Start building</button>`;
+    return `<span class="badge uc">Under construction <button data-build="stop" title="Remove from the Building menu (keeps the ${d.kind})" aria-label="No longer under construction">×</button></span>
+      ${d.active ? `<span class="badge active" title="Search adds cards here">Active</span>` : `<button data-build="activate" class="secondary" title="Search will add cards here">Make active</button>`}`;
+  }
+
   function render() {
-    const activeBit = d.active
-      ? `<span class="badge active" title="Search adds cards here">Active</span>`
-      : d.under_construction
-        ? `<button id="make-active" class="secondary">Make active</button>`
-        : "";
     const countText = boards.map((b) => `${labels[b]} ${d.counts[b] || 0}`).join(" · ");
     root.innerHTML = `
       <div class="title-row">
         <input id="name" class="title-input" value="${esc(d.name)}" maxlength="200" title="Click to rename" />
         <span class="badge">${d.kind}</span>
-        ${activeBit}
+        <span id="build-status" class="build-status">${statusHtml()}</span>
       </div>
       <div class="row toolbar">
         <label>Format <select id="format">${formatOptions(d.format)}</select></label>
-        <label><input type="checkbox" id="uc" ${d.under_construction ? "checked" : ""} /> Under construction</label>
         <span class="spacer"></span>
         <button id="toggle-view" class="secondary">${tab === "suggest" ? suggestionViewLabel() : viewMode === "list" ? "Show images" : "Show list"}</button>
         <button id="toggle-paste" class="secondary">Paste list</button>
@@ -211,7 +212,11 @@ export async function renderCollection(root, id) {
 
     $("#name").addEventListener("change", (e) => e.target.value.trim() && patchMeta({ name: e.target.value.trim() }));
     $("#format").addEventListener("change", (e) => patchMeta({ format: e.target.value || null }));
-    $("#uc").addEventListener("change", (e) => patchMeta({ under_construction: e.target.checked }));
+    $("#build-status").addEventListener("click", (e) => {
+      const act = e.target.closest("[data-build]")?.dataset.build;
+      if (act === "activate") call(api("/api/active", { method: "PUT", body: { collection_id: d.id } }), { metaChanged: true });
+      else if (act) patchMeta({ under_construction: act === "start" });
+    });
     // Notes save as you type (after a pause) without redrawing the page, so the cursor stays put.
     let notesTimer;
     $("#notes").addEventListener("input", (e) => {
@@ -228,7 +233,6 @@ export async function renderCollection(root, id) {
         }
       }, 700);
     });
-    $("#make-active")?.addEventListener("click", () => call(api("/api/active", { method: "PUT", body: { collection_id: d.id } }), { metaChanged: true }));
     $("#toggle-view").addEventListener("click", () => {
       if (tab === "suggest") {
         toggleSuggestionView(); // the Suggestions tab has its own list / images setting
@@ -357,5 +361,20 @@ export async function renderCollection(root, id) {
     if (act === "move") return call(api(url, { method: "PATCH", body: { new_board: el.value } }));
   }
 
+  // The header's Building menu changed something: redraw just the status, so notes being typed
+  // and loaded suggestions stay as they are.
+  async function onBuildingChanged() {
+    try {
+      const { under_construction, active } = await api(`/api/collections/${d.id}`);
+      d = { ...d, under_construction, active };
+      const box = root.querySelector("#build-status");
+      if (box) box.innerHTML = statusHtml();
+    } catch {
+      /* the page still works, its status is just old */
+    }
+  }
+  window.addEventListener("building-changed", onBuildingChanged);
+
   render();
+  return () => window.removeEventListener("building-changed", onBuildingChanged);
 }

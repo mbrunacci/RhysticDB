@@ -1,7 +1,7 @@
 // Card search (Scryfall syntax) with "+" buttons that add to the active collection.
 import { api } from "../api.js";
 import { activeCounts, formatName, onActiveChange, setActive, state } from "../state.js";
-import { esc, openCardModal, toast } from "../ui.js";
+import { cardImage, esc, openCardModal, toast } from "../ui.js";
 
 // Kept between visits so going to a deck and back doesn't lose the results.
 const memory = { query: "", legalOnly: true, results: [], page: 1, hasMore: false, total: 0 };
@@ -50,7 +50,7 @@ export function renderSearch(root) {
       : "";
     return `
       <div class="tile" data-oid="${esc(card.oracle_id)}">
-        ${card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}" loading="lazy" data-details />` : `<div class="noimg" data-details>${esc(card.name)}</div>`}
+        ${cardImage(card, "data-details")}
         <div class="tile-bar">${badge}<span class="spacer"></span>${buttons}</div>
       </div>`;
   }

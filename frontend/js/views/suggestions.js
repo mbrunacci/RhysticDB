@@ -9,7 +9,7 @@
 // current copy counts) until the user presses "Recalculate suggestions" or switches tabs.
 import { api } from "../api.js";
 import { formatName } from "../state.js";
-import { creditHtml, esc, icon, manaCost, openCardModal, pct, toast } from "../ui.js";
+import { cardImage, creditHtml, deckButton, esc, icon, manaCost, openCardModal, pct, toast } from "../ui.js";
 
 const chosenFormat = {}; // collection id -> format picked here when the deck has none
 const cache = {}; // collection id -> { key, result }
@@ -39,13 +39,12 @@ function similarLists(neighbours, collectionId) {
   const items = rows
     .map((n) => {
       const d = n.deck;
-      return `<li><a href="#/meta/deck/${d.id}">${esc(d.player_name || "Unknown player")}</a>
-        <span class="muted small">${esc(d.name || "")}, ${esc(d.start_date || "")}${d.archetype ? `, ${esc(d.archetype)}` : ""};
-        ${pct(n.similarity)} similar${n.copies > 1 ? `, ${n.copies} near-identical lists` : ""}</span>
-        <a class="small" href="#/compare/c:${collectionId}/m:${d.id}">compare</a></li>`;
+      const note = `${pct(n.similarity)} similar${n.copies > 1 ? `, ${n.copies} near-identical lists` : ""}`;
+      const compare = `<a class="deck-side small" href="#/compare/c:${collectionId}/m:${d.id}" title="Compare your deck with this one">compare</a>`;
+      return deckButton({ id: d.id, player: d.player_name, event: d.name, date: d.start_date, standing: d.standing, archetype: d.archetype, note }, compare);
     })
     .join("");
-  return `<details class="similar-lists"><summary class="small">The ${rows.length} most similar tournament lists</summary><ul>${items}</ul></details>`;
+  return `<details class="similar-lists"><summary class="small">The ${rows.length} most similar tournament lists</summary><div class="deck-grid">${items}</div></details>`;
 }
 
 function synergyWords(v) {
@@ -172,7 +171,7 @@ function draw(panel, collection, apply, r, stale) {
         ? cards
             .map(
               (c, i) => `<div class="tile sugg" data-oid="${esc(c.oracle_id)}" ${hide(i)}>
-                ${c.image_normal ? `<img src="${esc(c.image_normal)}" alt="${esc(c.name)}" loading="lazy" data-details />` : `<div class="noimg" data-details>${esc(c.name)}</div>`}
+                ${cardImage(c, "data-details")}
                 <div class="sugg-why"><div><strong>${esc(c.name)}</strong>${qty(c)}</div>${info(c)}</div>
                 <div class="tile-bar"><span class="spacer"></span>${buttons(c)}</div>
               </div>`,

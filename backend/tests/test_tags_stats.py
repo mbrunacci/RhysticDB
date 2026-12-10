@@ -114,7 +114,7 @@ def test_upgrade_from_v2_database(tmp_path):
     old.close()
 
 
-def test_upgrade_from_v3_adds_produced_mana(tmp_path):
+def test_upgrade_from_v3_adds_card_columns(tmp_path):
     old = db.connect(tmp_path / "v3.sqlite")
     old.executescript("""
         CREATE TABLE cards (oracle_id TEXT PRIMARY KEY, name TEXT NOT NULL, layout TEXT,
@@ -125,8 +125,9 @@ def test_upgrade_from_v3_adds_produced_mana(tmp_path):
     """)
     db.init_db(old)
     cols = [r[1] for r in old.execute("PRAGMA table_info(cards)")]
-    assert cols[-1] == "produced_mana"  # last, so positional inserts line up
-    assert old.execute("PRAGMA user_version").fetchone()[0] == 4
+    # added last, in schema order, so positional inserts line up
+    assert cols[-2:] == ["produced_mana", "image_back"]
+    assert old.execute("PRAGMA user_version").fetchone()[0] == 5
     old.close()
 
 

@@ -38,6 +38,7 @@ def _summarize(card: dict) -> dict:
         "rarity": card.get("rarity"),
         "artist": card.get("artist"),
         "image": image_uris.get("normal"),
+        "image_back": (faces[1].get("image_uris") or {}).get("normal") if len(faces) > 1 else None,
         "scryfall_uri": card.get("scryfall_uri"),
     }
 

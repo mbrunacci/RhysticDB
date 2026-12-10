@@ -42,8 +42,28 @@ export function initGlobalUi() {
   document.addEventListener("mouseout", (e) => {
     if (e.target.closest("[data-preview]")) preview.hidden = true;
   });
+  // A click that opens a page or a popup replaces the hovered element, so its "mouseout" never
+  // comes and the preview would stay stuck to the cursor: hide it on clicks and page changes,
+  // and whenever the cursor is no longer over something with a preview.
+  const hide = () => (preview.hidden = true);
+  // Flip buttons on double-faced cards. Caught here, before the card's own click handler, so
+  // flipping never also opens the card's popup or page.
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest(".flip");
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      flip(btn.closest(".card-img"));
+    },
+    true,
+  );
+  document.addEventListener("click", hide, true);
+  window.addEventListener("hashchange", hide);
   document.addEventListener("mousemove", (e) => {
     if (preview.hidden) return;
+    if (!e.target.closest?.("[data-preview]")) return hide();
     const w = 250, h = 349, pad = 16;
     const x = e.clientX + pad + w > window.innerWidth ? e.clientX - w - pad : e.clientX + pad;
     const y = Math.min(e.clientY - h / 2, window.innerHeight - h - pad);
@@ -63,7 +83,7 @@ export function cardDetailsHtml(c) {
   }).join("");
   return `
     <div class="card-details">
-      ${img ? `<img src="${esc(img)}" alt="${esc(c.name)}" />` : ""}
+      ${img ? cardImage(c) : ""}
       <div>
         <h2>${esc(c.name)} <small class="mana">${esc(c.mana_cost)}</small></h2>
         <p><strong>${esc(c.type_line)}</strong></p>
@@ -150,3 +170,48 @@ export function creditHtml(sources, extra = "") {
 }
 
 export const pct = (v, digits = 0) => (v == null ? "n/a" : `${(v * 100).toFixed(digits)}%`);
+
+const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
+
+/** A tournament deck as a button: a square-cornered tile with a deck icon, the player, and the
+ * event, place and record underneath. Card names use round chips, so the two never look alike.
+ * `d`: {id, player, event, date, standing, wins, losses, draws, archetype, note}; `side` is an
+ * optional small link shown beside it (e.g. "compare"). */
+export function deckButton(d, side = "") {
+  const rec = d.wins != null && d.wins + (d.losses || 0) + (d.draws || 0) > 0 ? `${d.wins}-${d.losses ?? 0}${d.draws ? `-${d.draws}` : ""}` : "";
+  const facts = [d.standing ? ordinal(d.standing) : "", rec, d.archetype || ""].filter(Boolean).join(" · ");
+  return `<div class="deck-btn">
+    <a href="#/meta/deck/${d.id}" title="Open this tournament deck">
+      <svg class="deck-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="12" height="16" rx="2" /><rect x="4" y="6" width="12" height="16" rx="2" /></svg>
+      <span class="deck-text"><strong>${esc(d.player || "Unknown player")}</strong>
+        <span class="muted small">${esc([d.event, d.date].filter(Boolean).join(", "))}</span>
+        ${facts || d.note ? `<span class="muted small">${esc([facts, d.note].filter(Boolean).join(" · "))}</span>` : ""}</span>
+    </a>${side}</div>`;
+}
+
+// Double-faced cards ------------------------------------------------------------------------
+
+// Two curved arrows, one turning each way: the flip button's symbol.
+const FLIP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a7.5 7.5 0 0 1 13-4.2" /><polyline points="18.5 2.5 18.5 7 14 7" /><path d="M19.5 13.5a7.5 7.5 0 0 1-13 4.2" /><polyline points="5.5 21.5 5.5 17 10 17" /></svg>`;
+
+/** A card's image. Cards printed on two sides (`image_back`, from the local database or
+ * `image` + `image_back` from Scryfall search) get a flip button in the bottom right corner.
+ * `attrs` go on the <img> (e.g. `data-act="details"`). */
+export function cardImage(c, attrs = "") {
+  const front = c.image || c.image_normal;
+  if (!front) return `<div class="noimg" ${attrs}>${esc(c.name)}</div>`;
+  const img = `<img src="${esc(front)}" alt="${esc(c.name)}" loading="lazy" ${attrs} />`;
+  if (!c.image_back) return img;
+  return `<div class="card-img" data-front="${esc(front)}" data-back="${esc(c.image_back)}">${img}
+    <button type="button" class="flip" title="Show the other face" aria-label="Flip card">${FLIP_ICON}</button></div>`;
+}
+
+function flip(box) {
+  if (!box) return;
+  const back = box.classList.toggle("back");
+  const src = back ? box.dataset.back : box.dataset.front;
+  box.querySelector("img").src = src;
+  // Anything around it that previews the card on hover now previews the face shown.
+  const holder = box.closest("[data-preview]");
+  if (holder) holder.dataset.preview = src;
+}

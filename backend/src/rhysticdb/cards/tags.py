@@ -317,7 +317,7 @@ def collection_breakdown(
     boards = list(boards)
     marks = ",".join("?" * len(boards))
     deck = conn.execute(
-        f"""SELECT cc.oracle_id, c.name, c.image_normal, SUM(cc.quantity) AS qty
+        f"""SELECT cc.oracle_id, c.name, c.image_normal, c.image_back, SUM(cc.quantity) AS qty
             FROM collection_cards cc LEFT JOIN cards c ON c.oracle_id = cc.oracle_id
             WHERE cc.collection_id = ? AND cc.board IN ({marks})
             GROUP BY cc.oracle_id""",
@@ -361,7 +361,8 @@ def collection_breakdown(
         g = grouped.setdefault(t["id"], {**t, "direct": False, "copies": 0, "cards": []})
         card = cards[r["oracle_id"]]
         g["cards"].append({"oracle_id": r["oracle_id"], "name": card["name"],
-                           "image_normal": card["image_normal"], "quantity": card["qty"],
+                           "image_normal": card["image_normal"], "image_back": card["image_back"],
+                           "quantity": card["qty"],
                            "direct": r["depth"] == 0, "strong": bool(r["strong"])})  # fmt: skip
         g["copies"] += card["qty"]
         g["direct"] |= r["depth"] == 0

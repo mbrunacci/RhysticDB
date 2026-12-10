@@ -79,7 +79,9 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - Archetypes built 2026-12-09: modern 39 (7.8% of lists fit none), pioneer 46 (5.1%). Names are
   "{colours} {most typical spell} {playstyle}"; colourless decks (Tron) get their few coloured
   spells' colour. `archetypes --relabel` renames without re-clustering. Cards have
-  `produced_mana` since schema v4 (re-run `cards import` on an older database).
+  `produced_mana` since schema v4 and `image_back` (two-sided cards, 493 of them) since v5;
+  re-run `cards import` on an older database. `ui.js` `cardImage()` draws every card image and
+  adds the flip button when `image_back` is set.
   Tables: meta_archetype_models, meta_archetypes, meta_deck_archetypes.
 
 ## Current task

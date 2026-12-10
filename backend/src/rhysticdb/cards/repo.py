@@ -49,6 +49,8 @@ def _first_face(card: dict, field: str) -> Any:
 def _card_row(card: dict) -> tuple:
     faces = card.get("card_faces") or []
     images = card.get("image_uris") or _first_face(card, "image_uris") or {}
+    # Only cards printed on two sides have an image per face; split and adventure cards don't.
+    back = (faces[1].get("image_uris") or {}).get("normal") if len(faces) > 1 else None
     oracle_text = card.get("oracle_text")
     if oracle_text is None and faces:
         oracle_text = "\n//\n".join(f.get("oracle_text", "") for f in faces)
@@ -77,6 +79,7 @@ def _card_row(card: dict) -> tuple:
         card.get("set_name"),
         card.get("rarity"),
         json.dumps(card.get("produced_mana") or []),
+        back,
     )
 
 
@@ -98,7 +101,7 @@ def import_cards(
             if not oracle_id:
                 continue
             conn.execute(
-                "INSERT OR REPLACE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row
+                "INSERT OR REPLACE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row
             )
             names = [(card["name"], 0)]
             names += [(f["name"], 1) for f in card.get("card_faces") or [] if f.get("name")]

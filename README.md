@@ -62,7 +62,8 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
 - **Viewer/editor**: list view (grouped by card type for decks, by color for cubes) or image view;
   change quantities, move between main/side/maybe, remove, add by name.
 - **Under construction**: any number of decks/cubes can be marked under construction; one is the
-  _active_ one (picker in the header) that search adds to.
+  _active_ one (Building menu in the header) that search adds to. They stay marked until you
+  remove them with the × in the Building menu or on the deck's page.
 - **Duplicate** a deck or cube (from its page or the library) to try out variations.
 - **Mana curve** tab: curve split into creatures and other spells, land count, average mana value,
   and colored mana symbols per color.
@@ -87,6 +88,7 @@ Re-run both now and then (weekly, or after a set release) to pick up new cards.
   Needs imported tournament data, see below and
   [docs/METAGAME.md](docs/METAGAME.md).
 - **Notes** on every deck and cube (saved as you type).
+- **Double-faced cards** get a flip button on their image to show the other face.
 - **Meta** pages: each format's archetypes with share, playstyle and win rate; an archetype page
   with its typical cards, every matchup and recent decklists; a page per tournament deck (read
   straight from the tournament data) that you can copy into your own decks; a card page with how

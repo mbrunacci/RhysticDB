@@ -51,23 +51,50 @@ export async function renderActiveWidget() {
     widget.innerHTML = `<span class="muted">No deck under construction</span>`;
     return;
   }
-  const options = building
-    .map((c) => `<option value="${c.id}" ${active?.id === c.id ? "selected" : ""}>${esc(c.name)} (${c.kind})</option>`)
-    .join("");
   const counts = active ? `${active.counts.main}${active.kind === "deck" ? ` + ${active.counts.side || 0}` : ""} cards` : "";
+  const open = widget.querySelector("details")?.open; // stay open while removing several
+  const rows = building
+    .map(
+      (c) => `<li class="${active?.id === c.id ? "current" : ""}">
+        <button class="pick" data-pick="${c.id}" title="Search adds cards here">${esc(c.name)} <span class="muted small">${c.kind}</span></button>
+        <button class="icon" data-done="${c.id}" data-name="${esc(c.name)}" title="Remove from Building (keeps the ${c.kind})" aria-label="Remove ${esc(c.name)} from Building">×</button></li>`,
+    )
+    .join("");
   widget.innerHTML = `
-    <label>Building
-      <select id="active-select">
-        <option value="">(none)</option>${options}
-      </select>
-    </label>
+    <span>Building</span>
+    <details class="build-menu" ${open ? "open" : ""}>
+      <summary>${active ? esc(active.name) : `<span class="muted">none selected</span>`}</summary>
+      <ul>${rows}${active ? `<li><button class="pick muted" data-pick="">None (keep these, add to nothing)</button></li>` : ""}</ul>
+    </details>
     ${active ? `<a href="#/c/${active.id}">${esc(counts)}</a>` : ""}`;
-  widget.querySelector("#active-select").addEventListener("change", async (e) => {
+}
+
+// The Building menu: pick where Search adds cards, or take a deck off the list.
+function bindBuildMenu() {
+  const widget = document.getElementById("active-widget");
+  widget.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
     try {
-      setActive(await api("/api/active", { method: "PUT", body: { collection_id: e.target.value ? Number(e.target.value) : null } }));
+      if (btn.dataset.done) {
+        await api(`/api/collections/${btn.dataset.done}`, { method: "PATCH", body: { under_construction: false } });
+        await refreshActive();
+        toast(`${btn.dataset.name} is no longer under construction`);
+      } else {
+        widget.querySelector("details").open = false;
+        const id = btn.dataset.pick ? Number(btn.dataset.pick) : null;
+        setActive(await api("/api/active", { method: "PUT", body: { collection_id: id } }));
+      }
+      // Open pages that show the status update themselves.
+      window.dispatchEvent(new CustomEvent("building-changed"));
     } catch (err) {
       toast(err.message, "error");
     }
+  });
+  document.addEventListener("click", (e) => {
+    const menu = widget.querySelector("details[open]");
+    // isConnected: removing a deck redraws the menu, which must not count as a click outside
+    if (menu && e.target.isConnected && !widget.contains(e.target)) menu.open = false;
   });
 }
 
@@ -86,6 +113,7 @@ async function renderBanner() {
 
 async function init() {
   initGlobalUi();
+  bindBuildMenu();
   onActiveChange(() => renderActiveWidget());
   try {
     state.formats = await api("/api/formats");

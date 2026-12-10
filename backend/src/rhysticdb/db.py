@@ -17,7 +17,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS cards (
     artist         TEXT,
     set_name       TEXT,
     rarity         TEXT,
-    produced_mana  TEXT    -- JSON list of colours the card can make (W U B R G C), lands mostly
+    produced_mana  TEXT,   -- JSON list of colours the card can make (W U B R G C), lands mostly
+    image_back     TEXT    -- back face image of two-sided cards (transform, modal_dfc)
 );
 
 CREATE TABLE IF NOT EXISTS card_names (
@@ -138,6 +139,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     if 0 < version < 4 and "produced_mana" not in _columns(conn, "cards"):
         # v4: which colours a card produces (filled by the next `cards import`)
         conn.execute("ALTER TABLE cards ADD COLUMN produced_mana TEXT")
+    if 0 < version < 5 and "image_back" not in _columns(conn, "cards"):
+        # v5: back face images for the flip button (filled by the next `cards import`)
+        conn.execute("ALTER TABLE cards ADD COLUMN image_back TEXT")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 

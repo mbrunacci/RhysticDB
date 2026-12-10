@@ -3,7 +3,7 @@
 // normal deck of your own from the list.
 import { api } from "../api.js";
 import { formatName } from "../state.js";
-import { cardDetailsHtml, colorPips, creditHtml, esc, fillTags, manaCost, pct, toast } from "../ui.js";
+import { cardDetailsHtml, cardImage, colorPips, creditHtml, deckButton, esc, fillTags, manaCost, pct, toast } from "../ui.js";
 
 const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land"];
 const typeOf = (c) => TYPE_ORDER.find((t) => (c.type_line || "").split(" // ")[0].includes(t)) || "Other";
@@ -65,7 +65,7 @@ export async function renderMeta(root, fmt) {
   }
   fmt = fmt || formats[0].format;
   root.innerHTML = `<h2>Meta</h2>
-    <div class="row">${formats.map((f) => `<a class="badge plain ${f.format === fmt ? "active" : ""}" href="#/meta/${f.format}">${esc(f.name)} (${f.lists.toLocaleString()} lists)</a>`).join("")}</div>
+    <nav class="tabs" aria-label="Formats">${formats.map((f) => `<a href="#/meta/${f.format}" ${f.format === fmt ? `class="current" aria-current="page"` : ""}>${esc(f.name)} <span class="small">(${f.lists.toLocaleString()} lists)</span></a>`).join("")}</nav>
     <div id="meta-body"><p class="muted">Loading archetypes (the first visit after a start can take a minute)...</p></div>`;
   const body = root.querySelector("#meta-body");
   let data;
@@ -120,8 +120,7 @@ export async function renderArchetype(root, fmt, id) {
     .map((m) => `<tr><td class="left">${archLink(fmt, m.id, m.label)}</td><td class="num muted">${pct(m.field_share, 1)}</td>${rateCell(m)}<td class="num muted">${m.games}</td></tr>`)
     .join("");
   const lists = a.lists
-    .map((d) => `<tr><td class="left">${esc(d.start_date || "")}</td><td class="left"><a href="#/meta/deck/${d.id}">${esc(d.player_name || "Unknown player")}</a></td>
-      <td class="left">${esc(d.name || "")}</td><td class="num">${place(d.standing)}</td><td class="num">${record(d)}</td></tr>`)
+    .map((d) => deckButton({ id: d.id, player: d.player_name, event: d.name, date: d.start_date, standing: d.standing, wins: d.wins, losses: d.losses, draws: d.draws }))
     .join("");
   root.innerHTML = `
     <p class="small"><a href="#/meta/${esc(fmt)}">${esc(formatName(fmt))} meta</a></p>
@@ -142,7 +141,7 @@ export async function renderArchetype(root, fmt, id) {
       </section>
     </div>
     <h3>Recent decklists</h3>
-    <table class="data wide"><thead><tr><th class="left">Date</th><th class="left">Player</th><th class="left">Event</th><th>Place</th><th>Record</th></tr></thead><tbody>${lists}</tbody></table>
+    <div class="deck-grid">${lists}</div>
     <p class="muted small">Archetypes are found automatically from the decklists. The archive ends in June 2025, so later bans aren't reflected.</p>
     ${creditHtml(a.sources)}`;
 }
@@ -224,7 +223,7 @@ export async function renderCard(root, oid, fmt) {
       .map((a) => `<tr><td class="left">${archLink(f, a.id, a.label)}</td><td class="num">${a.decks.toLocaleString()}</td><td class="num">${pct(a.of_archetype)}</td><td class="num muted">${pct(a.of_card)}</td></tr>`)
       .join("");
     const tile = (c, sub) => `<a class="mini" href="#/card/${esc(c.oracle_id)}" data-preview="${esc(c.image_normal || "")}">
-        ${c.image_normal ? `<img src="${esc(c.image_normal)}" alt="${esc(c.name)}" loading="lazy" />` : `<div class="noimg">${esc(c.name)}</div>`}<div class="small">${sub}</div></a>`;
+        ${cardImage(c)}<div class="small">${sub}</div></a>`;
     body = `
       <div class="tiles">
         <div class="tile-stat"><div class="tile-value">${pct(m.share, 1)}</div><div class="tile-label">of ${esc(formatName(f))} lists (${m.decks.toLocaleString()} of ${m.total.toLocaleString()})</div></div>

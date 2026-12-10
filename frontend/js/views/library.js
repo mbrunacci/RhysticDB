@@ -117,5 +117,7 @@ export async function renderLibrary(root, kind) {
     }
   });
 
+  window.addEventListener("building-changed", load);
   await load();
+  return () => window.removeEventListener("building-changed", load);
 }

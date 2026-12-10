@@ -19,6 +19,8 @@ def test_import_skips_tokens_and_indexes_faces(conn):
 
 def test_double_faced_card_uses_front_image(conn):
     assert get_card(conn, "delver")["image_normal"] == "https://img/delver-front.jpg"
+    assert get_card(conn, "delver")["image_back"] == "https://img/delver-back.jpg"
+    assert get_card(conn, "fireice")["image_back"] is None  # split cards are one image
 
 
 def test_suggest_and_autocomplete(conn):
