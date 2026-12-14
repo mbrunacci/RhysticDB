@@ -3,7 +3,13 @@
 Hobby project by Marco and friends: a web app + analysis toolkit for Magic: The Gathering,
 focused on **60-card constructed** (cube features are shelved for now). Long-term goal: help
 users build niche decks and make them as competitive as possible (synergy, power, card
-suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for details.
+suggestions). Read `README.md` (user guide), `docs/DEVELOPMENT.md` (commands, structure, workflow),
+`docs/PLAN.md` and `docs/METAGAME.md` for details. The repo is shared with friends now: keep the
+README a guide, not notes to self.
+
+## Git workflow
+Work on a branch per change (`feature/...`, `fix/...`, `docs/...`) and open a pull request;
+don't commit to `main` directly. Commit only when asked.
 
 ## Writing style (user preference)
 - Never use em dashes in any text or file. Avoid `--` / `---` unless they are syntax.
@@ -16,6 +22,8 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
 - `uv run pytest` (155 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
+- Everything at once (cards, Modern + Pioneer archive, TopDeck if keyed, archetypes):
+  `python scripts/download_meta.py` from the repo root.
 - Tournament data: `uv run python -m rhysticdb.meta import-archive|import-topdeck|status|suggest|evaluate|archetypes|winrates`.
   `evaluate --embeddings [--unseen 0.1]` tests the theme blends; `suggest --theme 0.5`.
   Re-run `archetypes --format X` after importing new data (deck ids change on re-import).
@@ -27,6 +35,10 @@ suggestions). Read `README.md`, `docs/PLAN.md` and `docs/METAGAME.md` for detail
   ../notebooks/metagame.ipynb --output-dir ../notebooks/output`.
   Kernel for other Jupyter installs / VS Code (registered once on Marco's machine):
   `uv run python -m ipykernel install --user --name rhysticdb --display-name RhysticDB`.
+- Second notebook, same workflow: `notebooks/build_playstyles.py` writes
+  `notebooks/playstyles.ipynb` (how decks get their playstyle). It imports the rules from
+  `analysis/playstyle.py`; its `WEIGHTS` and `explain()` mirror `classify` and fail loudly if it
+  changes.
 - Secrets: `backend/.env` holds `RHYSTICDB_TOPDECK_API_KEY` (git-ignored). Never print or commit it.
 
 ## Code map

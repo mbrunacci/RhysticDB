@@ -1,7 +1,7 @@
 [project]
 name = "rhysticdb"
 version = "0.1.0"
-description = "Exploring Magic: The Gathering card data for 60-card constructed and cube."
+description = "Deck building and metagame analysis for 60-card constructed Magic: The Gathering."
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115",

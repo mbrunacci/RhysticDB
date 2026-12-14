@@ -39,6 +39,9 @@ database. `--since 2024-07-01` is the default date filter.
 
 ## Commands (from `backend/`)
 
+`python scripts/download_meta.py` (from the repository root) runs the usual sequence for Modern
+and Pioneer: card data, archive import, TopDeck import if a key is set, archetypes.
+
 ```bash
 uv run python -m rhysticdb.meta import-archive --format modern
 uv run python -m rhysticdb.meta import-topdeck --format modern --days 60
@@ -112,7 +115,8 @@ It gets most big archetypes right (Boros Energy Aggro, Psychic Frog Control, Bre
 Tron Ramp, Living End Combo, Phoenix Combo, Azorius Control), but combo decks whose engine
 isn't one of those enablers come out as Control or Midrange (Belcher, Neoform, Footfalls), and
 Amulet Titan comes out Midrange. Fixing those needs combo data (Commander Spellbook). The
-Suggestions tab also shows the user's own deck's playstyle, judged the same way.
+Suggestions tab also shows the user's own deck's playstyle, judged the same way. `notebooks/playstyles.ipynb` walks through the whole decision,
+card by card and archetype by archetype.
 
 In the app, the Suggestions tab shows the three closest archetypes (similarity 0 to 100%, and
 "fits" when the deck is as similar as the archetype's own decks), plus the cards most decks of

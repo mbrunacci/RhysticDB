@@ -82,6 +82,7 @@ Done (whiteboard steps 1 to 3):
 - [x] Hide-cards test vs. a popularity baseline. Modern, 53k decks: 84% recall@10 vs 21%.
 - [x] Suggestions tab in the web app, model cached per format.
 - [x] Metagame notebook (`notebooks/metagame.ipynb`).
+- [x] Playstyle notebook (`notebooks/playstyles.ipynb`).
 - [x] Archetypes by clustering decklists (no source labels them); closest archetypes and their
   missing typical cards in the Suggestions tab. See docs/METAGAME.md.
 
@@ -108,8 +109,12 @@ Next (whiteboard step 4 onwards):
 - [x] Card, archetype and tournament deck pages (2026-12-10).
 - Deck input box ("paste a decklist, get suggestions"), format selector.
 
+## Decided
+- Focus: 60-card constructed, Modern and Pioneer first. Cube is on hold.
+- Storage: SQLite (`data/rhysticdb.sqlite`), no server needed.
+- Decklists: the MTGODecklistCache archive (local analysis only) and TopDeck.gg.
+
 ## Open questions
-- Which format(s) do we focus on first? (Modern? Pauper? Cube?)
-- Where do decklists come from, legally and reliably?
-- SQLite vs DuckDB vs Postgres? (Start with DuckDB/SQLite, no server needed.)
-- Hosting, if ever: something free (Fly.io, Render, a Raspberry Pi).
+- Where do *current* decklists come from, legally and reliably? (The archive stops in June 2025.)
+- Hosting, if ever: something free (Fly.io, Render, a Raspberry Pi). Hosting would rule out the
+  archive, which can't be republished.
