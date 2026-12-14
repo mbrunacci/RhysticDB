@@ -127,7 +127,7 @@ def test_upgrade_from_v3_adds_card_columns(tmp_path):
     cols = [r[1] for r in old.execute("PRAGMA table_info(cards)")]
     # added last, in schema order, so positional inserts line up
     assert cols[-2:] == ["produced_mana", "image_back"]
-    assert old.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert old.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     old.close()
 
 

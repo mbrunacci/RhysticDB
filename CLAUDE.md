@@ -19,7 +19,7 @@ don't commit to `main` directly. Commit only when asked.
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (155 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (158 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Everything at once (cards, Modern + Pioneer archive, TopDeck if keyed, archetypes):
@@ -65,8 +65,15 @@ don't commit to `main` directly. Commit only when asked.
   `#/meta/deck/<id>`, `#/card/<oid>[/fmt]`, `#/compare/<a>/<b>`). Tournament decks are read from
   the meta tables, never stored; "Copy to my decks" creates a normal deck. `ui.js` has shared
   helpers (`manaCost`, `colorPips`, `creditHtml` adds the TopDeck.gg line when it is a source).
-- `frontend/icons/` mana symbols (W U B R G C), a Land icon and WUBRG.svg, served at `/icons/`;
-  used by the Suggestions tab's Mana base tiles and to draw mana costs.
+- `frontend/icons/` mana symbols (W U B R G C), a Land icon and WUBRG.svg, served at `/icons/`.
+  All mana symbols go through `ui.js` `manaSymbol()` (Scryfall file names: {W/U} = WU.svg);
+  `/api/icons` lists the files at startup, missing ones are grey placeholders. Generic numbers
+  have no SVG yet (Marco will add them).
+- Deck page extras: `ui.js` `attachAutocomplete` (own dropdown; Tab/Enter take the top name),
+  group/sort options (localStorage), custom tags (`collection_cards.tag`, schema v6, PATCH
+  `{tag}`), `views/hand.js` sample hand (London mulligan), `views/charts.js` curve split by
+  creatures/colour/type plus a card type breakdown, computed in the browser from `d.cards`.
+- `main.py` sends `Cache-Control: no-cache` for page files so a pull never mixes old cached JS.
 
 ## Rules we follow
 - Scryfall: own User-Agent + Accept headers, rate limits (2/s search-type endpoints, 10/s

@@ -1,7 +1,7 @@
 // Entry point: hash router, header (active deck picker), card database banner.
 import { api } from "./api.js";
 import { onActiveChange, refreshActive, setActive, state } from "./state.js";
-import { esc, initGlobalUi, toast } from "./ui.js";
+import { esc, initGlobalUi, loadIcons, toast } from "./ui.js";
 import { renderCollection } from "./views/collection.js";
 import { renderLibrary } from "./views/library.js";
 import { renderArchetype, renderCard, renderCompare, renderMeta, renderMetaDeck } from "./views/pages.js";
@@ -116,7 +116,7 @@ async function init() {
   bindBuildMenu();
   onActiveChange(() => renderActiveWidget());
   try {
-    state.formats = await api("/api/formats");
+    [state.formats] = await Promise.all([api("/api/formats"), loadIcons(() => api("/api/icons"))]);
     await refreshActive();
   } catch (e) {
     toast(`Could not reach the backend: ${e.message}`, "error");

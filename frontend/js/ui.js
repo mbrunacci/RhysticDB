@@ -123,34 +123,159 @@ export async function fillTags(box, oracleId) {
   }
 }
 
-// Debounced autocomplete into a <datalist>.
-export function attachAutocomplete(input, datalist, fetcher, delay = 250) {
+// Card name autocomplete: our own dropdown, positioned right under the input (a <datalist>
+// is drawn by the browser wherever it likes). Arrow keys move through the names, Tab fills in
+// the highlighted name (the top one by default), and Enter on an unfinished name picks it too
+// before the form is submitted. `fetcher(q)` returns a list of names.
+export function attachAutocomplete(input, fetcher, delay = 200) {
+  const wrap = document.createElement("span");
+  wrap.className = "ac-wrap";
+  input.replaceWith(wrap);
+  wrap.appendChild(input);
+  const list = document.createElement("ul");
+  list.className = "ac-list";
+  list.setAttribute("role", "listbox");
+  list.hidden = true;
+  wrap.appendChild(list);
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("aria-autocomplete", "list");
+
+  let items = [];
+  let pick = 0; // highlighted item
   let timer;
+  let seq = 0; // only the newest answer counts
+  let pending = null; // the request in flight, so Enter can wait for it
+
+  const show = () => {
+    list.innerHTML = items
+      .map((n, i) => `<li role="option" data-i="${i}" class="${i === pick ? "on" : ""}" aria-selected="${i === pick}">${esc(n)}</li>`)
+      .join("");
+    list.hidden = !items.length || document.activeElement !== input;
+  };
+  const close = () => (list.hidden = true);
+
+  function load(q) {
+    const mine = ++seq;
+    pending = fetcher(q)
+      .then((found) => {
+        if (mine !== seq) return items;
+        items = found.slice(0, 10);
+        pick = 0;
+        show();
+        return items;
+      })
+      .catch(() => items) // suggestions are best effort
+      .finally(() => mine === seq && (pending = null));
+    return pending;
+  }
+
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const q = input.value.trim();
-    if (q.length < 2) return;
-    timer = setTimeout(async () => {
-      try {
-        const items = await fetcher(q);
-        datalist.innerHTML = items.map((n) => `<option value="${esc(n)}">`).join("");
-      } catch {
-        /* suggestions are best effort */
-      }
-    }, delay);
+    if (q.length < 2) {
+      seq++;
+      items = [];
+      pending = null;
+      return close();
+    }
+    timer = setTimeout(() => load(q), delay);
   });
+
+  // The names for what is typed now, waiting for (or starting) the request if needed.
+  async function current() {
+    const q = input.value.trim();
+    if (q.length < 2) return [];
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+      if (!pending) return load(q);
+    }
+    return pending ? pending : items;
+  }
+
+  const choose = (name) => {
+    input.value = name;
+    items = [];
+    close();
+  };
+  const exact = (names) => names.some((n) => n.toLowerCase() === input.value.trim().toLowerCase());
+
+  input.addEventListener("keydown", async (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      pick = (pick + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+      return show();
+    }
+    if (e.key === "Escape" && !list.hidden) {
+      e.stopPropagation();
+      return close();
+    }
+    if (e.key === "Tab" && !e.shiftKey && input.value.trim().length >= 2) {
+      if (!items.length && !timer && !pending) return; // nothing to complete: Tab moves on
+      e.preventDefault();
+      const names = await current();
+      if (names.length) choose(names[Math.min(pick, names.length - 1)]);
+      return;
+    }
+    if (e.key === "Enter" && input.form) {
+      e.preventDefault();
+      const names = await current();
+      if (names.length && !exact(names)) choose(names[Math.min(pick, names.length - 1)]);
+      close();
+      input.form.requestSubmit();
+    }
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li");
+    if (!li) return;
+    e.preventDefault(); // keep the focus in the input
+    choose(items[Number(li.dataset.i)]);
+  });
+  input.addEventListener("blur", close);
+  input.addEventListener("focus", show);
 }
 
-// Mana symbols from frontend/icons (W U B R G C) and the Land icon.
-const SYMBOLS = new Set(["W", "U", "B", "R", "G", "C", "Land"]);
-export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${name}.svg" alt="" aria-hidden="true" />`;
+// Mana symbols -------------------------------------------------------------------------------
+//
+// Every symbol is drawn by `manaSymbol`, from frontend/icons/<name>.svg. File names follow
+// Scryfall's: the symbol without braces or slashes, so {W} is W.svg, {2} is 2.svg, {X} is
+// X.svg, {W/U} is WU.svg and {G/P} is GP.svg. The list of files comes from /api/icons when the
+// app starts, so a symbol with no file yet is drawn as a grey placeholder disc, and adding the
+// SVG (then reloading the page) is all it takes to use it everywhere.
 
-/** A mana cost like "{1}{B}{R}" drawn with the mana symbols (generic numbers as small discs). */
+let iconFiles = new Set(["W", "U", "B", "R", "G", "C", "Land", "WUBRG"]);
+
+/** Called once at startup: which icon files exist. */
+export async function loadIcons(fetchList) {
+  try {
+    iconFiles = new Set(await fetchList());
+  } catch {
+    /* keep the built-in list */
+  }
+}
+
+export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${esc(name)}.svg" alt="" aria-hidden="true" />`;
+
+const SYMBOL_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless", X: "X", S: "Snow" };
+
+/** One mana symbol such as "W", "2", "X" or "W/U". `cls` adds classes (e.g. "big"). */
+export function manaSymbol(sym, cls = "") {
+  const file = sym.replace(/\//g, "");
+  const title = SYMBOL_NAMES[sym] || sym;
+  if (iconFiles.has(file)) {
+    return `<img class="ms ${cls}" src="/icons/${esc(file)}.svg" alt="{${esc(sym)}}" title="${esc(title)}" />`;
+  }
+  return `<span class="ms generic ${cls}" title="${esc(title)}">${esc(sym)}</span>`;
+}
+
+/** A mana cost like "{1}{B}{R}" drawn with mana symbols. Cards with two costs ("Fire // Ice")
+ * show both, split by a slash. */
 export function manaCost(cost) {
-  const syms = [...(cost || "").split(" // ")[0].matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
-  return `<span class="cost" title="${esc(cost || "")}">${syms
-    .map((x) => (SYMBOLS.has(x) ? icon(x, "ms") : `<span class="ms generic">${esc(x)}</span>`))
-    .join("")}</span>`;
+  const faces = (cost || "")
+    .split(" // ")
+    .map((face) => [...face.matchAll(/\{([^}]+)\}/g)].map((m) => manaSymbol(m[1])).join(""))
+    .filter(Boolean);
+  return `<span class="cost" title="${esc(cost || "")}">${faces.join(`<span class="cost-sep">/</span>`)}</span>`;
 }
 
 /** Colour identity letters ("UR", "" for colourless) as mana symbols. */

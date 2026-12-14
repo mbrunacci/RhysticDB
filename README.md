@@ -11,12 +11,16 @@ version.
 
 **Build decks**
 - Search cards with [Scryfall syntax](https://scryfall.com/docs/syntax) and add them to the deck
-  you are building, limited to cards legal in its format.
+  you are building, limited to cards legal in its format, or add them by name (Tab or Enter
+  completes the name).
 - Paste lists from MTGO, MTG Arena, Moxfield or plain `4 Lightning Bolt` lines, and export them
   again. Unknown names get "did you mean" suggestions.
 - Format rules are checked as you go: legality, copy limits, restricted cards, deck and
   sideboard size.
-- Each deck has a mana curve, a breakdown of what its cards do (based on
+- Group the card list by card type, mana value, colour or your own custom tags, and sort it by
+  name or mana value.
+- Each deck has a mana curve (split by creatures, colour or card type) with a full card type
+  breakdown, a sample hand to draw and mulligan, a breakdown of what its cards do (based on
   [Scryfall Tagger](https://tagger.scryfall.com) tags, which you can hide or show), and notes.
 
 **Learn from the metagame**

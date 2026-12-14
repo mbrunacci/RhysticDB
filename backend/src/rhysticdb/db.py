@@ -4,7 +4,8 @@ Tables:
   cards             local copy of Scryfall oracle_cards (one row per unique card)
   card_names        lookup keys for names, including each face of double-faced cards
   collections       decks and cubes
-  collection_cards  which cards (and how many) are in each collection, per board
+  collection_cards  which cards (and how many) are in each collection, per board, and the
+                    custom tag you gave the card in that deck (for grouping)
   app_state         small key/value settings (active deck, card import info)
   tags              Scryfall Tagger oracle tags (gameplay tags like "spot removal")
   card_tags         which card has which tag
@@ -17,7 +18,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS collection_cards (
     oracle_id     TEXT NOT NULL,
     board         TEXT NOT NULL CHECK (board IN ('main', 'side', 'maybe')),
     quantity      INTEGER NOT NULL CHECK (quantity > 0),
+    tag           TEXT,
     PRIMARY KEY (collection_id, oracle_id, board)
 );
 
@@ -142,6 +144,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     if 0 < version < 5 and "image_back" not in _columns(conn, "cards"):
         # v5: back face images for the flip button (filled by the next `cards import`)
         conn.execute("ALTER TABLE cards ADD COLUMN image_back TEXT")
+    if 0 < version < 6 and "tag" not in _columns(conn, "collection_cards"):
+        # v6: a custom tag per card in a deck, to group the deck by
+        conn.execute("ALTER TABLE collection_cards ADD COLUMN tag TEXT")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
