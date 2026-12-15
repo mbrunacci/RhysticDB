@@ -31,3 +31,12 @@ def test_suggest_and_autocomplete(conn):
 
 def test_double_faced_card_gets_colors_from_faces(conn):
     assert get_card(conn, "delver")["colors"] == ["U"]
+
+
+def test_autocomplete_ignores_spaces_and_punctuation(conn):
+    first = lambda q: autocomplete(conn, q)[0]["name"]  # noqa: E731
+    assert first("lightningbolt") == "Lightning Bolt"
+    assert first("lightning-bolt") == "Lightning Bolt"
+    assert first("fire ice") == "Fire // Ice"
+    assert first("aethervi") == "Æther Vial"
+    assert first("delver'of").startswith("Delver of Secrets")

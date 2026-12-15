@@ -349,7 +349,7 @@ table.wide { width: 100%; }
 .ac-list { position: absolute; top: calc(100% + 2px); left: 0; right: 0; z-index: 20; margin: 0; padding: 0.25rem 0; list-style: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); max-height: 18rem; overflow-y: auto; }
 .ac-list[hidden] { display: none; }
 .ac-list li { padding: 0.35rem 0.6rem; cursor: pointer; }
-.ac-list li.on, .ac-list li:hover { background: var(--accent); color: white; }
+.ac-list li.on { background: var(--accent); color: white; }
 
 /* Group / sort options and custom tags in the card list */
 .list-options { gap: 1rem; color: var(--muted); }

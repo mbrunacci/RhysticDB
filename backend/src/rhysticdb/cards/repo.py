@@ -158,14 +158,34 @@ def suggest(conn: sqlite3.Connection, name: str, n: int = 3) -> list[str]:
     return [by_key[m] for m in matches]
 
 
+# Typed names are matched with punctuation and spaces removed, so "basris lieut",
+# "lightningbolt" and "fire ice" find Basri's Lieutenant, Lightning Bolt and Fire // Ice.
+_IGNORED_IN_SEARCH = " '-,.:!?\"/&()"
+
+
+def _squash_sql(column: str) -> str:
+    """SQL expression for `column` with the ignored characters removed."""
+    expr = column
+    for ch in _IGNORED_IN_SEARCH:
+        quoted = ch.replace("'", "''")  # SQL writes a quote inside a string as ''
+        expr = f"REPLACE({expr}, '{quoted}', '')"
+    return expr
+
+
+def squash(text: str) -> str:
+    """A name key without punctuation and spaces: "Basri's Lieutenant" -> "basrislieutenant"."""
+    return "".join(c for c in name_key(text) if c not in _IGNORED_IN_SEARCH)
+
+
 def autocomplete(conn: sqlite3.Connection, q: str, limit: int = 10) -> list[dict]:
-    key = name_key(q)
+    key = squash(q)
     if len(key) < 2:
         return []
+    squashed = _squash_sql("cn.name_key")
     rows = conn.execute(
-        """SELECT cn.oracle_id, c.name, MIN(instr(cn.name_key, ?)) AS pos
+        f"""SELECT cn.oracle_id, c.name, MIN(instr({squashed}, ?)) AS pos
            FROM card_names cn JOIN cards c ON c.oracle_id = cn.oracle_id
-           WHERE instr(cn.name_key, ?) > 0
+           WHERE instr({squashed}, ?) > 0
            GROUP BY cn.oracle_id
            ORDER BY pos > 1, length(c.name), c.name
            LIMIT ?""",

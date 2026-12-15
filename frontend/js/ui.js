@@ -159,8 +159,9 @@ export function attachAutocomplete(input, fetcher, delay = 200) {
     pending = fetcher(q)
       .then((found) => {
         if (mine !== seq) return items;
+        const before = items[pick];
         items = found.slice(0, 10);
-        pick = 0;
+        pick = Math.max(0, items.indexOf(before)); // keep the highlighted card if still listed
         show();
         return items;
       })
@@ -198,7 +199,9 @@ export function attachAutocomplete(input, fetcher, delay = 200) {
     items = [];
     close();
   };
-  const exact = (names) => names.some((n) => n.toLowerCase() === input.value.trim().toLowerCase());
+  // Like the server, compare names without case, spaces and punctuation ("basris lieutenant").
+  const squash = (s) => s.toLowerCase().replace(/[\s'’\-,.:!?"/&()]/g, "");
+  const exact = (names) => names.some((n) => squash(n) === squash(input.value));
 
   input.addEventListener("keydown", async (e) => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
@@ -230,6 +233,14 @@ export function attachAutocomplete(input, fetcher, delay = 200) {
     if (!li) return;
     e.preventDefault(); // keep the focus in the input
     choose(items[Number(li.dataset.i)]);
+  });
+  // The row under the mouse is the highlighted one, so Tab and Enter take what you see.
+  list.addEventListener("mousemove", (e) => {
+    const li = e.target.closest("li");
+    if (li && Number(li.dataset.i) !== pick) {
+      pick = Number(li.dataset.i);
+      show();
+    }
   });
   input.addEventListener("blur", close);
   input.addEventListener("focus", show);
