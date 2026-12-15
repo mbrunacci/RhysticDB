@@ -9,6 +9,15 @@ import { renderTags } from "./tags.js";
 
 const BOARD_LABELS = { main: "Main deck", side: "Sideboard", maybe: "Maybeboard" };
 const CUBE_BOARD_LABELS = { main: "Cube", maybe: "Maybeboard" };
+// Two stacked cards: the button that opens a row's "move to board" menu.
+const BOARD_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5" y="1.5" width="8" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="4" width="8" height="10.5" rx="1.5" fill="var(--panel)" stroke="currentColor" stroke-width="1.3"/></svg>`;
+
+// Close any open board menu when clicking elsewhere (registered once for the whole app).
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".board-menu:not([hidden])").forEach((m) => {
+    if (!m.parentElement.contains(e.target)) m.hidden = true;
+  });
+});
 const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land"];
 const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 const COLOR_ORDER = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"];
@@ -118,7 +127,9 @@ export async function renderCollection(root, id) {
     const flag = issues.length
       ? `<span class="flag ${issues.some((i) => i.level === "error") ? "error" : "warning"}" title="${esc(issues.map((i) => i.message).join("\n"))}">!</span>`
       : "";
-    const moveOpts = boards.map((b) => `<option value="${b}" ${b === c.board ? "selected" : ""}>${labels[b]}</option>`).join("");
+    const moveOpts = boards
+      .map((b) => `<button type="button" data-act="move" data-to="${b}" class="${b === c.board ? "on" : ""}" role="menuitem">${labels[b]}</button>`)
+      .join("");
     return `
       <div class="card-row" data-oid="${esc(c.oracle_id)}" data-board="${c.board}">
         <button class="icon" data-act="dec" title="One less">−</button>
@@ -128,7 +139,10 @@ export async function renderCollection(root, id) {
         ${flag}
         ${tagChip(c)}
         <span class="mana">${manaCost(c.mana_cost)}</span>
-        <select data-act="move" title="Move to another board">${moveOpts}</select>
+        <span class="board-pick">
+          <button type="button" class="icon board-btn" data-act="board-menu" title="${labels[c.board]}: click to move to another board" aria-haspopup="menu">${BOARD_ICON}<span class="caret">▾</span></button>
+          <span class="board-menu" role="menu" hidden>${moveOpts}</span>
+        </span>
         <button class="icon danger" data-act="remove" title="Remove">×</button>
       </div>`;
   }
@@ -406,7 +420,6 @@ export async function renderCollection(root, id) {
     // Card rows and tiles (event delegation).
     root.querySelectorAll(".board").forEach((section) => {
       section.addEventListener("click", onCardAction);
-      section.addEventListener("change", onCardAction);
     });
   }
 
@@ -415,8 +428,12 @@ export async function renderCollection(root, id) {
     const holder = e.target.closest("[data-oid]");
     if (!el || !holder) return;
     const act = el.dataset.act;
-    if (act === "move" && e.type !== "change") return;
-    if (act !== "move" && e.type === "change") return;
+    if (act === "board-menu") {
+      const menu = el.nextElementSibling;
+      document.querySelectorAll(".board-menu").forEach((m) => m !== menu && (m.hidden = true));
+      menu.hidden = !menu.hidden;
+      return;
+    }
     const { oid, board } = holder.dataset;
     const card = d.cards.find((c) => c.oracle_id === oid && c.board === board);
     const url = `/api/collections/${d.id}/cards/${board}/${encodeURIComponent(oid)}`;
@@ -428,7 +445,11 @@ export async function renderCollection(root, id) {
     }
     if (act === "dec") return call(api(url, { method: "PATCH", body: { quantity: card.quantity - 1 } }));
     if (act === "remove") return call(api(url, { method: "DELETE" }));
-    if (act === "move") return call(api(url, { method: "PATCH", body: { new_board: el.value } }));
+    if (act === "move") {
+      el.parentElement.hidden = true;
+      if (el.dataset.to === board) return;
+      return call(api(url, { method: "PATCH", body: { new_board: el.dataset.to } }));
+    }
   }
 
   // The header's Building menu changed something: redraw just the status, so notes being typed
