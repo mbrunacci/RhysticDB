@@ -67,8 +67,10 @@ don't commit to `main` directly. Commit only when asked.
   helpers (`manaCost`, `colorPips`, `creditHtml` adds the TopDeck.gg line when it is a source).
 - `frontend/icons/` mana symbols (W U B R G C), a Land icon and WUBRG.svg, served at `/icons/`.
   All mana symbols go through `ui.js` `manaSymbol()` (Scryfall file names: {W/U} = WU.svg);
-  `/api/icons` lists the files at startup, missing ones are grey placeholders. Generic numbers
-  have no SVG yet (Marco will add them).
+  `/api/icons` lists the files at startup. Icons cover 0-20, 100, 1000000, XYZ, WUBRGC, S,
+  hybrids, 2/colour, Phyrexian, T, Q (cut from one large symbol sheet). Without a file a
+  hybrid is built from its halves, anything else is a CSS text disc. `symbolText()` draws
+  symbols in rules text (card popup).
 - Deck page extras: `ui.js` `attachAutocomplete` (own dropdown; Tab/Enter take the top name),
   group/sort options (localStorage), custom tags (`collection_cards.tag`, schema v6, PATCH
   `{tag}`), `views/hand.js` sample hand (London mulligan), `views/charts.js` curve split by

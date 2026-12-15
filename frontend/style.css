@@ -245,9 +245,19 @@ ol.gaps { max-width: none; }
 a.demanding { color: var(--text); background: var(--panel-2); border: 1px solid var(--accent); border-radius: 999px; padding: 0 0.45rem; text-decoration: none; font-weight: 600; white-space: nowrap; }
 a.demanding:hover { border-color: var(--text); }
 .cost { display: inline-flex; gap: 2px; vertical-align: -3px; }
-.ms, .tile img.ms { width: 16px; height: 16px; display: inline-block; cursor: default; flex: none; }
-.ms.big, .tile img.ms.big { width: 22px; height: 22px; }
-.ms.generic { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #ccc2c0; color: #130c0e; font-size: 0.7rem; font-weight: 700; }
+/* Mana symbols (ui.js manaSymbol). Height is fixed and width follows the icon, so wide ones
+   such as {100} keep their shape. Symbols with no file are drawn with CSS in the icons' style. */
+.ms, :is(.tile, .card-details, .mini, .pip, .hand-card) img.ms { height: 16px; width: auto; min-width: 8px; display: inline-block; vertical-align: -3px; cursor: default; flex: none; }
+.ms.big, :is(.tile, .card-details, .mini, .pip, .hand-card) img.ms.big { height: 22px; }
+.ms-text { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; padding: 0 1px; box-sizing: border-box; border-radius: 999px; background: #cac5c0; color: #0d0f0f; font: 11px/1 Georgia, "Times New Roman", serif; }
+.ms-text.wide { padding: 0 4px; }
+.ms-text.big { min-width: 22px; font-size: 15px; }
+.ms-hybrid { position: relative; width: 16px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); }
+.ms-hybrid.big { width: 22px; }
+.ms-hybrid > .ms { position: absolute; height: 58%; min-width: 0; }
+.ms-hybrid > .ms:first-child { left: 0; top: 0; }
+.ms-hybrid > .ms:last-child { right: 0; bottom: 0; }
+.ms-hybrid > .ms-text { font-size: 7px; padding: 0; min-width: 58%; }
 .mana-action-sub { margin-top: 0.5rem; }
 
 /* Suggestions: competitive / theme balance and the deck's theme */

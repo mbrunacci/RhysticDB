@@ -169,7 +169,7 @@ def test_custom_tags(client):
 
 def test_icon_list(client):
     names = client.get("/api/icons").json()
-    assert {"W", "U", "B", "R", "G", "C"} <= set(names)
+    assert {"W", "U", "B", "R", "G", "C", "0", "2", "20", "X", "WU", "2W", "GP", "T"} <= set(names)
 
 
 def test_page_files_are_revalidated(client):

@@ -87,7 +87,7 @@ export function cardDetailsHtml(c) {
       <div>
         <h2>${esc(c.name)} <small class="mana">${esc(c.mana_cost)}</small></h2>
         <p><strong>${esc(c.type_line)}</strong></p>
-        <pre>${esc(c.oracle_text)}</pre>
+        <pre>${symbolText(c.oracle_text)}</pre>
         ${c.set_name ? `<p class="muted">${esc(c.set_name)}${c.artist ? `, illustrated by ${esc(c.artist)}` : ""}</p>` : ""}
         <div class="legal">${legal}</div>
         <p>${c.oracle_id && !c.noPageLink ? `<a href="#/card/${esc(c.oracle_id)}">Card page (tournament play, similar cards)</a> &middot; ` : ""}
@@ -238,10 +238,12 @@ export function attachAutocomplete(input, fetcher, delay = 200) {
 // Mana symbols -------------------------------------------------------------------------------
 //
 // Every symbol is drawn by `manaSymbol`, from frontend/icons/<name>.svg. File names follow
-// Scryfall's: the symbol without braces or slashes, so {W} is W.svg, {2} is 2.svg, {X} is
-// X.svg, {W/U} is WU.svg and {G/P} is GP.svg. The list of files comes from /api/icons when the
-// app starts, so a symbol with no file yet is drawn as a grey placeholder disc, and adding the
-// SVG (then reloading the page) is all it takes to use it everywhere.
+// Scryfall's: the symbol without braces or slashes, so {W} is W.svg, {2} is 2.svg, {W/U} is
+// WU.svg, {2/W} is 2W.svg, {G/P} is GP.svg and {G/U/P} is GUP.svg ({∞} and {½} are INFINITY.svg
+// and HALF.svg). The list of files comes from /api/icons when the app starts, so adding an SVG
+// (then reloading the page) is all it takes to use it everywhere. A symbol with no file is still
+// drawn: a hybrid is put together from its two halves, anything else becomes a grey disc with
+// its text, in the same colours and font as the icon set.
 
 let iconFiles = new Set(["W", "U", "B", "R", "G", "C", "Land", "WUBRG"]);
 
@@ -256,16 +258,54 @@ export async function loadIcons(fetchList) {
 
 export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${esc(name)}.svg" alt="" aria-hidden="true" />`;
 
-const SYMBOL_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless", X: "X", S: "Snow" };
+const SYMBOL_NAMES = {
+  W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless", S: "Snow",
+  X: "X", Y: "Y", Z: "Z", T: "Tap", Q: "Untap", E: "Energy", P: "Phyrexian",
+  "∞": "Infinity", "½": "Half a generic mana", CHAOS: "Chaos", HW: "Half white", HR: "Half red",
+};
+const SPECIAL_FILES = { "∞": "INFINITY", "½": "HALF" };
+// Background of each half of a hybrid symbol drawn without its own file (the icon set's colours).
+const HALF_COLORS = { W: "#f8f6d8", U: "#c1d7e9", B: "#bab1ab", R: "#e49977", G: "#a3c095", C: "#cac5c0" };
 
-/** One mana symbol such as "W", "2", "X" or "W/U". `cls` adds classes (e.g. "big"). */
+const symbolFile = (sym) => SPECIAL_FILES[sym] || sym.replace(/\//g, "");
+
+/** "2" -> "2 generic mana", "W/U" -> "White or Blue", "G/U/P" -> "Phyrexian Green or Blue". */
+function symbolTitle(sym) {
+  const parts = sym.split("/");
+  const phyrexian = parts.length > 1 && parts[parts.length - 1] === "P";
+  const named = (phyrexian ? parts.slice(0, -1) : parts).map((p) =>
+    /^\d+$/.test(p) ? `${p} generic mana` : SYMBOL_NAMES[p] || p,
+  );
+  return (phyrexian ? "Phyrexian " : "") + named.join(" or ");
+}
+
+/** One symbol such as "W", "2", "X", "W/U", "2/W", "G/P" or "T". `cls` adds classes ("big"). */
 export function manaSymbol(sym, cls = "") {
-  const file = sym.replace(/\//g, "");
-  const title = SYMBOL_NAMES[sym] || sym;
+  sym = String(sym).trim().toUpperCase();
+  const file = symbolFile(sym);
+  const title = esc(symbolTitle(sym));
   if (iconFiles.has(file)) {
-    return `<img class="ms ${cls}" src="/icons/${esc(file)}.svg" alt="{${esc(sym)}}" title="${esc(title)}" />`;
+    return `<img class="ms ${cls}" src="/icons/${esc(file)}.svg" alt="{${esc(sym)}}" title="${title}" />`;
   }
-  return `<span class="ms generic ${cls}" title="${esc(title)}">${esc(sym)}</span>`;
+  const parts = sym.split("/");
+  const phyrexian = parts.length > 1 && parts[parts.length - 1] === "P";
+  const halves = phyrexian ? parts.slice(0, -1) : parts;
+  if (halves.length === 2) {
+    // A hybrid without its own file: a disc split corner to corner, one small symbol per half.
+    const bg = (p) => HALF_COLORS[p] || HALF_COLORS.C;
+    const part = (p) => manaSymbol(phyrexian ? `${p}/P` : p, "ms-part");
+    return `<span class="ms ms-hybrid ${cls}" title="${title}" style="--a:${bg(halves[0])};--b:${bg(halves[1])}">${part(halves[0])}${part(halves[1])}</span>`;
+  }
+  const text = phyrexian ? `${halves[0]}/P` : sym;
+  return `<span class="ms ms-text ${text.length > 2 ? "wide" : ""} ${cls}" title="${title}">${esc(text)}</span>`;
+}
+
+/** Card text with every {symbol} drawn as a symbol ("{T}: Add {G}."). */
+export function symbolText(text) {
+  return (text || "")
+    .split(/(\{[^}]+\})/)
+    .map((piece, i) => (i % 2 ? manaSymbol(piece.slice(1, -1)) : esc(piece)))
+    .join("");
 }
 
 /** A mana cost like "{1}{B}{R}" drawn with mana symbols. Cards with two costs ("Fire // Ice")
