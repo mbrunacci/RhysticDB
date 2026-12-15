@@ -311,6 +311,14 @@ export function manaSymbol(sym, cls = "") {
   return `<span class="ms ms-text ${text.length > 2 ? "wide" : ""} ${cls}" title="${title}">${esc(text)}</span>`;
 }
 
+/** A price in one of Scryfall's currencies: "$1.25", "€0.90", "0.42 tix" ("" when unknown). */
+export function formatPrice(value, currency) {
+  if (value == null) return "";
+  if (currency === "tix") return `${value.toFixed(2)} tix`;
+  return `${currency === "eur" ? "€" : "$"}${value.toFixed(2)}`;
+}
+export const CURRENCIES = { usd: "US dollars (TCGplayer)", eur: "Euros (Cardmarket)", tix: "MTGO tix (Cardhoarder)" };
+
 /** Card text with every {symbol} drawn as a symbol ("{T}: Add {G}."). */
 export function symbolText(text) {
   return (text || "")

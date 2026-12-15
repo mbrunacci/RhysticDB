@@ -25,9 +25,11 @@ Everything you need to work on RhysticDB. For what the app does and how to insta
 uv run rhysticdb bulk list                    # available bulk files and whether ours is current
 uv run rhysticdb bulk download oracle_cards   # downloads only if Scryfall has a newer file
 uv run rhysticdb bulk download oracle_tags    # card tags (Scryfall Tagger)
+uv run rhysticdb bulk download default_cards  # optional: every printing with prices (~80 MB)
 uv run rhysticdb bulk status                  # offline: what you have and how old it is
 uv run rhysticdb bulk clean oracle_cards      # delete a download (--all, -y to skip the question)
 uv run rhysticdb cards import                 # (re)build the card tables in data/rhysticdb.sqlite
+                                              # (also tags and printings, when downloaded)
 uv run rhysticdb cards status
 ```
 
@@ -93,7 +95,7 @@ RhysticDB/
 │   │   ├── cli.py            `rhysticdb` command: bulk data, card import
 │   │   ├── db.py             SQLite schema and connection
 │   │   ├── scryfall/         Polite API client (headers, rate limits, cache), bulk downloads
-│   │   ├── cards/            Local card database (repo.py) and card tags (tags.py)
+│   │   ├── cards/            Local card database (repo.py), card tags (tags.py), printings and prices (printings.py)
 │   │   ├── decks/            Deck list parser, format rules, mana curve, deck service
 │   │   ├── meta/             Tournament data: archive and TopDeck importers, CLI
 │   │   ├── analysis/         Synergy, archetypes, playstyles, win rates, suggestions, mana

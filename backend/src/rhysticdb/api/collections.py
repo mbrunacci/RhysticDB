@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from rhysticdb import db
+from rhysticdb.cards import printings
 from rhysticdb.cards import repo as cards
 from rhysticdb.cards import tags as tags_repo
 from rhysticdb.decks import service
@@ -73,6 +74,7 @@ class CardChange(BaseModel):
     quantity: int | None = Field(None, ge=0, le=100)
     new_board: Board | None = None
     tag: str | None = Field(None, max_length=40)  # custom tag; "" removes it
+    printing_id: str | None = Field(None, max_length=60)  # chosen printing; "" = default
 
 
 class ImportRequest(BaseModel):
@@ -128,6 +130,18 @@ def set_tag_visibility(
         return tags_repo.set_visibility(conn, tag_id, body.hidden)
     except KeyError as e:
         raise HTTPException(404, f"No tag with id {tag_id}") from e
+
+
+@router.get("/cards/printings/status")
+def printings_status(conn: sqlite3.Connection = Conn) -> dict:
+    """Whether every printing (and prices) is imported, and from when."""
+    return printings.status(conn)
+
+
+@router.get("/cards/local/{oracle_id}/printings")
+def card_printings(oracle_id: str, conn: sqlite3.Connection = Conn) -> list[dict]:
+    """Every paper printing of a card, newest first (empty without the printings data)."""
+    return printings.for_card(conn, oracle_id)
 
 
 @router.get("/cards/local/autocomplete")
@@ -236,7 +250,14 @@ def change_card(
 ) -> dict:
     try:
         service.set_card(
-            conn, collection_id, oracle_id, board, body.quantity, body.new_board, body.tag
+            conn,
+            collection_id,
+            oracle_id,
+            board,
+            body.quantity,
+            body.new_board,
+            body.tag,
+            body.printing_id,
         )
         return service.detail(conn, collection_id)
     except ERRORS as e:

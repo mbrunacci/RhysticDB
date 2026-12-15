@@ -19,7 +19,7 @@ don't commit to `main` directly. Commit only when asked.
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (158 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (164 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Everything at once (cards, Modern + Pioneer archive, TopDeck if keyed, archetypes):
@@ -75,6 +75,11 @@ don't commit to `main` directly. Commit only when asked.
   group/sort options (localStorage), custom tags (`collection_cards.tag`, schema v6, PATCH
   `{tag}`), `views/hand.js` sample hand (London mulligan), `views/charts.js` curve split by
   creatures/colour/type plus a card type breakdown, computed in the browser from `d.cards`.
+- Printings (optional data, schema v7): `cards/printings.py` imports Scryfall `default_cards`
+  (paper only, ~104k rows) into `printings` with usd/eur/tix per finish; `cards import` picks it
+  up when downloaded (`download_meta.py --printings`). `collection_cards.printing_id` is the
+  chosen printing; `detail()` adds `printings`, per-card `printing`/`prices` (chosen, else the
+  cheapest printing) and deck `prices` (main + side). Parser/export keep "(SET) 123".
 - `main.py` sends `Cache-Control: no-cache` for page files so a pull never mixes old cached JS.
 
 ## Rules we follow

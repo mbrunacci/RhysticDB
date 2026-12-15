@@ -9,6 +9,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from rhysticdb.cards import printings
 from rhysticdb.cards import repo as cards
 from rhysticdb.db import get_state, set_state
 from rhysticdb.decks.formats import FORMATS, check_addable, validate
@@ -160,8 +161,9 @@ def duplicate(conn: sqlite3.Connection, collection_id: int, name: str | None = N
         )
         new_id = cur.lastrowid
         conn.execute(
-            "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity, tag) "
-            "SELECT ?, oracle_id, board, quantity, tag FROM collection_cards "
+            "INSERT INTO collection_cards "
+            "(collection_id, oracle_id, board, quantity, tag, printing_id) "
+            "SELECT ?, oracle_id, board, quantity, tag, printing_id FROM collection_cards "
             "WHERE collection_id = ?",
             (new_id, collection_id),
         )
@@ -197,10 +199,13 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
     """Collection with its cards (full card info), board counts and validation issues."""
     info = _row(conn, collection_id)
     entries = conn.execute(
-        "SELECT oracle_id, board, quantity, tag FROM collection_cards WHERE collection_id = ?",
+        "SELECT oracle_id, board, quantity, tag, printing_id FROM collection_cards "
+        "WHERE collection_id = ?",
         (collection_id,),
     ).fetchall()
     card_info = cards.get_cards(conn, (e["oracle_id"] for e in entries))
+    has_printings = printings.available(conn)
+    prints = printings.for_cards(conn, card_info) if has_printings else {}
     rows = []
     for e in entries:
         card = card_info.get(e["oracle_id"]) or {
@@ -208,14 +213,58 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
             "type_line": "", "oracle_text": "", "legalities": {}, "colors": [],
             "color_identity": [], "keywords": [], "cmc": 0, "mana_cost": "",
         }  # fmt: skip
-        rows.append({**card, "board": e["board"], "quantity": e["quantity"], "tag": e["tag"]})
+        row = {**card, "board": e["board"], "quantity": e["quantity"], "tag": e["tag"]}
+        if has_printings:
+            _add_printing(row, prints.get(e["oracle_id"], []), e["printing_id"])
+        rows.append(row)
     rows.sort(key=lambda r: (r.get("cmc") or 0, r["name"]))
     counts = {b: 0 for b in BOARDS[info["kind"]]}
     for r in rows:
         counts[r["board"]] = counts.get(r["board"], 0) + r["quantity"]
     issues = [i.as_dict() for i in validate(info["kind"], info["format"], rows)]
     stats = deck_stats(rows)
-    return {**info, "cards": rows, "counts": counts, "issues": issues, "stats": stats}
+    out = {**info, "cards": rows, "counts": counts, "issues": issues, "stats": stats}
+    out["printings"] = has_printings
+    if has_printings:
+        out["prices"] = _deck_prices(rows, get_state(conn, "printings_source_updated_at"))
+    return out
+
+
+def _add_printing(row: dict, card_prints: list[dict], printing_id: str | None) -> None:
+    """Show the chosen printing (picture, set) and add prices: the chosen printing's, or the
+    cheapest printing's when none is chosen. Prices take the cheapest finish (foil or not)."""
+    chosen = next((p for p in card_prints if p["id"] == printing_id), None)
+    row["printing_count"] = len(card_prints)
+    row["printing"] = None
+    if chosen:
+        row["printing"] = {
+            k: chosen[k]
+            for k in ("id", "set_code", "set_name", "collector_number", "released_at", "finishes")
+        }
+        for k in ("image_normal", "image_small", "image_back", "set_name", "artist", "rarity"):
+            row[k] = chosen[k]
+        row["prices"] = chosen["prices"]
+    else:
+        row["prices"] = {
+            cur: min((v for p in card_prints if (v := p["prices"][cur]) is not None), default=None)
+            for cur in printings.CURRENCIES
+        }
+
+
+def _deck_prices(rows: list[dict], updated_at: str | None) -> dict:
+    """Total price of the main deck and sideboard (cube: the whole cube) per currency."""
+    counted = [r for r in rows if r["board"] in ("main", "side")]
+    totals: dict = {}
+    for cur in printings.CURRENCIES:
+        totals[cur] = round(
+            sum(r["quantity"] * r["prices"][cur] for r in counted if r["prices"][cur] is not None),
+            2,
+        )
+        totals[f"{cur}_missing"] = sum(
+            r["quantity"] for r in counted if r["prices"][cur] is None
+        )  # copies without a price
+    totals["updated_at"] = updated_at
+    return totals
 
 
 def _resolve(conn: sqlite3.Connection, oracle_id: str | None, name: str | None) -> dict:
@@ -268,13 +317,15 @@ def set_card(
     quantity: int | None = None,
     new_board: str | None = None,
     tag: str | None = None,
+    printing_id: str | None = None,
 ) -> None:
-    """Change the quantity of a card (0 removes it), move it to another board and/or set its
-    custom tag ("" clears it). The tag moves with the card."""
+    """Change the quantity of a card (0 removes it), move it to another board, set its
+    custom tag and/or choose its printing ("" clears tag or printing). Both move with it."""
     info = _row(conn, collection_id)
     _check_board(info["kind"], board)
     row = conn.execute(
-        "SELECT quantity, tag FROM collection_cards WHERE collection_id = ? AND oracle_id = ? "
+        "SELECT quantity, tag, printing_id FROM collection_cards "
+        "WHERE collection_id = ? AND oracle_id = ? "
         "AND board = ?",
         (collection_id, oracle_id, board),
     ).fetchone()
@@ -286,6 +337,11 @@ def set_card(
     target = new_board or board
     _check_board(info["kind"], target)
     new_tag = row["tag"] if tag is None else (" ".join(tag.split())[:40] or None)
+    new_printing = row["printing_id"] if printing_id is None else (printing_id or None)
+    if new_printing and new_printing != row["printing_id"]:
+        chosen = printings.get(conn, new_printing)
+        if chosen is None or chosen["oracle_id"] != oracle_id:
+            raise InvalidRequest("That printing is not a printing of this card")
     with conn:
         conn.execute(
             "DELETE FROM collection_cards WHERE collection_id = ? AND oracle_id = ? AND board = ?",
@@ -293,11 +349,13 @@ def set_card(
         )
         if qty > 0:
             conn.execute(
-                "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity, tag) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
+                "INSERT INTO collection_cards "
+                "(collection_id, oracle_id, board, quantity, tag, printing_id) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
                 "DO UPDATE SET quantity = quantity + excluded.quantity, "
-                "tag = COALESCE(tag, excluded.tag)",
-                (collection_id, oracle_id, target, qty, new_tag),
+                "tag = COALESCE(tag, excluded.tag), "
+                "printing_id = COALESCE(printing_id, excluded.printing_id)",
+                (collection_id, oracle_id, target, qty, new_tag, new_printing),
             )
         _touch(conn, collection_id)
 
@@ -329,6 +387,8 @@ def import_text(
     report = ImportReport(unparsed=[{"line": n, "text": t} for n, t in parsed.errors])
 
     to_add: dict[tuple[str, str], int] = {}
+    chosen: dict[tuple[str, str], str] = {}  # printings named in the list ("(2X2) 117")
+    has_printings = printings.available(conn)
     for entry in parsed.entries:
         board = entry.board if entry.board in BOARDS[info["kind"]] else "main"
         oracle_id = cards.find_by_name(conn, entry.name)
@@ -346,16 +406,22 @@ def import_text(
             report.rejected.append({"line": entry.line, "name": card["name"], "reason": reason})
             continue
         to_add[(oracle_id, board)] = to_add.get((oracle_id, board), 0) + entry.quantity
+        if entry.set_code and has_printings and (oracle_id, board) not in chosen:
+            found = printings.find(conn, oracle_id, entry.set_code, entry.collector_number)
+            if found:
+                chosen[(oracle_id, board)] = found
 
     with conn:
         if replace:
             conn.execute("DELETE FROM collection_cards WHERE collection_id = ?", (collection_id,))
         for (oracle_id, board), qty in to_add.items():
             conn.execute(
-                "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
-                "DO UPDATE SET quantity = quantity + excluded.quantity",
-                (collection_id, oracle_id, board, qty),
+                "INSERT INTO collection_cards "
+                "(collection_id, oracle_id, board, quantity, printing_id) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
+                "DO UPDATE SET quantity = quantity + excluded.quantity, "
+                "printing_id = COALESCE(printing_id, excluded.printing_id)",
+                (collection_id, oracle_id, board, qty, chosen.get((oracle_id, board))),
             )
             report.added += qty
         _touch(conn, collection_id)
@@ -363,11 +429,18 @@ def import_text(
 
 
 def export_text(conn: sqlite3.Connection, collection_id: int) -> str:
-    """Plain text list that parse_list() reads back (and most other tools accept)."""
+    """Plain text list that parse_list() reads back (and most other tools accept).
+    A chosen printing is written the Arena/Moxfield way: "4 Lightning Bolt (2X2) 117"."""
     d = detail(conn, collection_id)
+
+    def line(r: dict) -> str:
+        p = r.get("printing")
+        where = f" ({p['set_code']}) {p['collector_number']}" if p else ""
+        return f"{r['quantity']} {r['name']}{where}"
+
     sections = []
     for board, header in (("main", None), ("side", "Sideboard"), ("maybe", "Maybeboard")):
-        lines = [f"{r['quantity']} {r['name']}" for r in sorted(d["cards"], key=lambda r: r["name"])
+        lines = [line(r) for r in sorted(d["cards"], key=lambda r: r["name"])
                  if r["board"] == board]  # fmt: skip
         if lines:
             sections.append(([header] if header else []) + lines)

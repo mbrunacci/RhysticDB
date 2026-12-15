@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 import httpx
 
 from rhysticdb import db
+from rhysticdb.cards import printings as printings_repo
 from rhysticdb.cards import repo as cards_repo
 from rhysticdb.cards import tags as tags_repo
 from rhysticdb.config import settings
@@ -165,7 +166,27 @@ def cards_import(mgr: BulkDataManager | None = None, db_path=None) -> int:
         conn.close()
     print(f"Imported {count:,} cards into {db_path or settings.db_path}")
     _tags_import(mgr, db_path)
+    _printings_import(mgr, db_path)
     return 0
+
+
+def _printings_import(mgr: BulkDataManager, db_path=None) -> None:
+    """Every printing (for choosing printings and for prices) is optional too."""
+    if mgr.path("default_cards") is None:
+        print("Tip: to choose printings and see prices also run")
+        print("  uv run rhysticdb bulk download default_cards   and then this import again")
+        return
+    meta = mgr.local_meta("default_cards") or {}
+    conn = db.connect(db_path or settings.db_path)
+    try:
+        db.init_db(conn)
+        print("Importing printings and prices (takes a minute)...")
+        count = printings_repo.import_printings(
+            conn, mgr.iter_records("default_cards"), meta.get("updated_at")
+        )
+    finally:
+        conn.close()
+    print(f"Imported {count:,} printings, prices from {meta.get('updated_at', '?')}")
 
 
 def _tags_import(mgr: BulkDataManager, db_path=None) -> None:
@@ -192,6 +213,7 @@ def cards_status(db_path=None) -> None:
         db.init_db(conn)
         st = cards_repo.status(conn)
         tg = tags_repo.status(conn)
+        pr = printings_repo.status(conn)
     finally:
         conn.close()
     if not st["count"]:
@@ -203,6 +225,12 @@ def cards_status(db_path=None) -> None:
         print(f"{tg['count']:,} oracle tags, Scryfall data from {tg['source_updated_at'] or '?'}")
     else:
         print("No oracle tags yet: uv run rhysticdb bulk download oracle_tags, then cards import")
+    if pr["count"]:
+        print(
+            f"{pr['count']:,} printings with prices, Scryfall data from {pr['source_updated_at']}"
+        )
+    else:
+        print("No printings yet: uv run rhysticdb bulk download default_cards, then cards import")
 
 
 def main(argv: list[str] | None = None) -> int:

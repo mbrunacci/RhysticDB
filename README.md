@@ -22,6 +22,9 @@ version.
 - Each deck has a mana curve (split by creatures, colour or card type) with a full card type
   breakdown, a sample hand to draw and mulligan, a breakdown of what its cards do (based on
   [Scryfall Tagger](https://tagger.scryfall.com) tags, which you can hide or show), and notes.
+- Optional: choose which printing of each card a deck uses, and see what cards and the whole
+  deck cost (US dollars, euros or MTGO tix). Pasted lists and exports keep set codes like
+  `4 Lightning Bolt (2X2) 117`. See "Optional: printings and prices" below.
 
 **Learn from the metagame**
 - **Meta pages** for each format: its archetypes (found automatically by grouping decklists),
@@ -68,9 +71,21 @@ events, get a free [TopDeck.gg API key](https://topdeck.gg/developers), copy `.e
 `backend/.env`, put the key in it and run the script again. Few players share their lists
 there, so expect a handful of decks rather than thousands.
 
+**Optional: printings and prices.** Run the script with `--printings` (about 80 MB more
+download and 60 MB more database) to get every English printing of every card with Scryfall's
+daily prices. Without it the app shows one picture per card and no prices. Scryfall updates
+prices daily; to refresh them, run from `backend/`:
+
+```bash
+uv run rhysticdb bulk download default_cards
+uv run rhysticdb cards import
+```
+
 ## Where the data comes from
 
-- **Cards**: [Scryfall](https://scryfall.com) bulk data and card tags.
+- **Cards**: [Scryfall](https://scryfall.com) bulk data and card tags. Prices also come from
+  Scryfall (TCGplayer for dollars, Cardmarket for euros, Cardhoarder for tix) and are only as
+  fresh as your last download.
 - **Tournament decklists and results**:
   [MTGODecklistCache](https://github.com/Badaro/MTGODecklistCache), an archive of MTGO,
   melee.gg and TopDeck results from July 2024 to June 2025. It has no licence, so we only use it

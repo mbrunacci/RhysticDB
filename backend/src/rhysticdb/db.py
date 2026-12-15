@@ -18,7 +18,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -69,8 +69,32 @@ CREATE TABLE IF NOT EXISTS collection_cards (
     board         TEXT NOT NULL CHECK (board IN ('main', 'side', 'maybe')),
     quantity      INTEGER NOT NULL CHECK (quantity > 0),
     tag           TEXT,
+    printing_id   TEXT,  -- chosen printing (Scryfall card id), NULL = the default picture
     PRIMARY KEY (collection_id, oracle_id, board)
 );
+
+-- Every paper printing (optional, from Scryfall's default_cards), see cards/printings.py.
+-- Prices are Scryfall's daily snapshot: usd (TCGplayer), eur (Cardmarket), tix (Cardhoarder).
+CREATE TABLE IF NOT EXISTS printings (
+    id               TEXT PRIMARY KEY,  -- Scryfall card id of this printing
+    oracle_id        TEXT NOT NULL,
+    set_code         TEXT NOT NULL,     -- upper case, e.g. 2X2
+    set_name         TEXT,
+    collector_number TEXT,
+    released_at      TEXT,
+    rarity           TEXT,
+    artist           TEXT,
+    finishes         TEXT,              -- JSON list: nonfoil, foil, etched
+    promo            INTEGER NOT NULL DEFAULT 0,
+    image_normal     TEXT,
+    image_small      TEXT,
+    image_back       TEXT,
+    scryfall_uri     TEXT,
+    usd REAL, usd_foil REAL, usd_etched REAL,
+    eur REAL, eur_foil REAL, eur_etched REAL,
+    tix REAL
+);
+CREATE INDEX IF NOT EXISTS idx_printings_oracle ON printings(oracle_id);
 
 CREATE TABLE IF NOT EXISTS tags (
     id          TEXT PRIMARY KEY,
@@ -147,6 +171,9 @@ def init_db(conn: sqlite3.Connection) -> None:
     if 0 < version < 6 and "tag" not in _columns(conn, "collection_cards"):
         # v6: a custom tag per card in a deck, to group the deck by
         conn.execute("ALTER TABLE collection_cards ADD COLUMN tag TEXT")
+    if 0 < version < 7 and "printing_id" not in _columns(conn, "collection_cards"):
+        # v7: a chosen printing per card in a deck (the printings table is new as well)
+        conn.execute("ALTER TABLE collection_cards ADD COLUMN printing_id TEXT")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
