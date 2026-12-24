@@ -15,7 +15,9 @@ export function toast(message, kind = "info") {
 const modal = () => document.getElementById("modal");
 
 export function openModal(html) {
-  document.getElementById("modal-body").innerHTML = html;
+  const body = document.getElementById("modal-body");
+  body.innerHTML = html;
+  body.onclick = null; // a popup's own click handler ends with it
   modal().hidden = false;
 }
 

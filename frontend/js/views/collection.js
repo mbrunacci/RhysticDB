@@ -4,6 +4,7 @@ import { formatOptions, refreshActive, setActive, state } from "../state.js";
 import { attachAutocomplete, cardImage, closeModal, CURRENCIES, esc, formatPrice, manaCost, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
 import { renderHand } from "./hand.js";
+import { openPrintings } from "./printings.js";
 import { releaseSuggestions, renderSuggestions, suggestionViewLabel, toggleSuggestionView } from "./suggestions.js";
 import { renderTags } from "./tags.js";
 
@@ -284,7 +285,7 @@ export async function renderCollection(root, id) {
     openCardModal(card);
     if (!d.printings) return;
     const p = card.printing;
-    const current = p ? `${esc(p.set_name)} (${esc(p.set_code)} ${esc(p.collector_number)})` : "Default picture; prices use the cheapest printing";
+    const current = p ? `${esc(p.set_name)} (${esc(p.set_code)} ${esc(p.collector_number)})${p.is_default ? ", your default for all decks" : ""}` : "Default picture; prices use the cheapest printing";
     document.getElementById("modal-tags")?.insertAdjacentHTML(
       "beforebegin",
       `<div class="printing-box"><h4>Printing in this ${d.kind}</h4>
@@ -294,32 +295,21 @@ export async function renderCollection(root, id) {
   }
 
   // Every printing of a card as pictures; clicking one makes the deck use it.
-  async function openPrintingPicker(card) {
+  function openPrintingPicker(card) {
     const url = `/api/collections/${d.id}/cards/${card.board}/${encodeURIComponent(card.oracle_id)}`;
-    openModal(`<h2>Printings of ${esc(card.name)}</h2><p class="muted">Loading...</p>`);
-    const found = await api(`/api/cards/local/${encodeURIComponent(card.oracle_id)}/printings`);
-    const cur = currency() === "off" ? "usd" : currency();
-    const chosenId = card.printing?.id || "";
-    const tile = (p) => `
-      <button type="button" class="printing ${p.id === chosenId ? "on" : ""}" data-printing="${esc(p.id)}" title="${esc(`${p.set_name}, ${p.artist || "unknown artist"}`)}">
-        ${p.image_normal ? `<img src="${esc(p.image_normal)}" alt="${esc(p.set_name)}" loading="lazy" />` : `<span class="noimg">${esc(p.set_name)}</span>`}
-        <span class="small"><strong>${esc(p.set_code)}</strong> ${esc(p.collector_number)} · ${esc((p.released_at || "").slice(0, 4))}${p.finishes.includes("nonfoil") ? "" : " · foil"}</span>
-        <span class="small muted">${formatPrice(p.prices[cur], cur) || "no price"}</span>
-      </button>`;
-    openModal(`
-      <h2>Printings of ${esc(card.name)}</h2>
-      <p class="muted small">${found.length} paper printing${found.length === 1 ? "" : "s"}, newest first. Prices are the cheapest finish of each printing. The deck only changes its picture, price and the set code in exports.</p>
-      <p><button type="button" class="secondary ${chosenId ? "" : "on"}" data-printing="">Use the default picture (cheapest price)</button></p>
-      <div class="printing-grid">${found.map(tile).join("")}</div>`);
-    document.querySelectorAll("#modal-body [data-printing]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const result = await call(api(url, { method: "PATCH", body: { printing_id: b.dataset.printing } }));
-        if (result !== undefined) {
-          closeModal();
-          toast(b.dataset.printing ? "Printing chosen" : "Back to the default printing");
-        }
-      }),
-    );
+    const basic = (card.type_line || "").startsWith("Basic ");
+    openPrintings({
+      card,
+      chosenId: card.printing && !card.printing.is_default ? card.printing.id : "",
+      currency: currency() === "off" ? "usd" : currency(),
+      note: `This ${d.kind} only changes its picture, price and the set code in exports.${basic ? ` To choose one for all your decks, go to <a href="#/settings">Settings</a>.` : ""}`,
+      defaultLabel: basic ? "Use my default from Settings" : "Use the default picture (cheapest price)",
+      onPick: async (id) => {
+        const result = await call(api(url, { method: "PATCH", body: { printing_id: id } }));
+        if (result === undefined) return false;
+        toast(id ? "Printing chosen" : "Back to the default printing");
+      },
+    });
   }
 
   // A small popup to set, change or remove a card's custom tag, with the deck's tags to pick from.

@@ -24,7 +24,8 @@ version.
   [Scryfall Tagger](https://tagger.scryfall.com) tags, which you can hide or show), and notes.
 - Optional: choose which printing of each card a deck uses, and see what cards and the whole
   deck cost (US dollars, euros or MTGO tix). Pasted lists and exports keep set codes like
-  `4 Lightning Bolt (2X2) 117`. See "Optional: printings and prices" below.
+  `4 Lightning Bolt (2X2) 117`. The Settings tab holds your favourite basic lands, used in every
+  deck. See "Optional: printings and prices" below.
 
 **Learn from the metagame**
 - **Meta pages** for each format: its archetypes (found automatically by grouping decklists),

@@ -6,6 +6,7 @@ import { renderCollection } from "./views/collection.js";
 import { renderDownloads } from "./views/downloads.js";
 import { renderLibrary } from "./views/library.js";
 import { renderArchetype, renderCard, renderCompare, renderMeta, renderMetaDeck } from "./views/pages.js";
+import { renderSettings } from "./views/settings.js";
 import { renderSearch } from "./views/search.js";
 
 const routes = [
@@ -18,6 +19,7 @@ const routes = [
   [/^#\/meta\/deck\/(\d+)$/, (root, id) => renderMetaDeck(root, Number(id)), "meta"],
   [/^#\/card\/([0-9a-f-]+)(?:\/([a-z]+))?$/, (root, oid, fmt) => renderCard(root, oid, fmt), null],
   [/^#\/downloads$/, (root) => renderDownloads(root), "downloads"],
+  [/^#\/settings$/, (root) => renderSettings(root), "settings"],
   [/^#\/compare(?:\/([^/]+))?(?:\/([^/]+))?$/, (root, a, b) => renderCompare(root, a, b), "decks"],
 ];
 

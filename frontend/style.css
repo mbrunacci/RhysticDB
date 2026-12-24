@@ -415,3 +415,8 @@ table.wide { width: 100%; }
 .dl-log { max-height: 14rem; overflow: auto; font-size: 0.8rem; white-space: pre-wrap; }
 button:disabled { opacity: 0.55; cursor: default; }
 #dl-storage code { overflow-wrap: anywhere; }
+
+/* Settings: default basic lands */
+.basics { margin-top: 0.75rem; }
+.basic-pick { display: flex; flex-direction: column; gap: 0.2rem; width: 100%; padding: 0.4rem; background: transparent; color: var(--text); text-align: left; }
+.basic-pick img { width: 100%; border-radius: 6px; display: block; }

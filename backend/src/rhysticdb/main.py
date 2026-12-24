@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from rhysticdb import __version__, db
 from rhysticdb.analysis.model import CACHE
 from rhysticdb.api import analysis, collections, downloads, pages
+from rhysticdb.api import settings as settings_api
 from rhysticdb.api.routes import router
 from rhysticdb.config import REPO_ROOT, settings
 from rhysticdb.downloads.jobs import Job, JobManager
@@ -47,6 +48,7 @@ app.include_router(collections.router)
 app.include_router(analysis.router)
 app.include_router(pages.router)
 app.include_router(downloads.router)
+app.include_router(settings_api.router)
 
 
 @app.middleware("http")

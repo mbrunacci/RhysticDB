@@ -206,6 +206,7 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
     card_info = cards.get_cards(conn, (e["oracle_id"] for e in entries))
     has_printings = printings.available(conn)
     prints = printings.for_cards(conn, card_info) if has_printings else {}
+    basics = printings.basic_defaults(conn) if has_printings else {}
     rows = []
     for e in entries:
         card = card_info.get(e["oracle_id"]) or {
@@ -215,7 +216,12 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
         }  # fmt: skip
         row = {**card, "board": e["board"], "quantity": e["quantity"], "tag": e["tag"]}
         if has_printings:
-            _add_printing(row, prints.get(e["oracle_id"], []), e["printing_id"])
+            _add_printing(
+                row,
+                prints.get(e["oracle_id"], []),
+                e["printing_id"],
+                basics.get(e["oracle_id"]),
+            )
         rows.append(row)
     rows.sort(key=lambda r: (r.get("cmc") or 0, r["name"]))
     counts = {b: 0 for b in BOARDS[info["kind"]]}
@@ -230,10 +236,14 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
     return out
 
 
-def _add_printing(row: dict, card_prints: list[dict], printing_id: str | None) -> None:
+def _add_printing(
+    row: dict, card_prints: list[dict], printing_id: str | None, default_id: str | None = None
+) -> None:
     """Show the chosen printing (picture, set) and add prices: the chosen printing's, or the
-    cheapest printing's when none is chosen. Prices take the cheapest finish (foil or not)."""
-    chosen = next((p for p in card_prints if p["id"] == printing_id), None)
+    cheapest printing's when none is chosen. Prices take the cheapest finish (foil or not).
+    `default_id` is the user's default for a basic land, for decks that didn't choose one."""
+    by_id = {p["id"]: p for p in card_prints}
+    chosen = by_id.get(printing_id) or by_id.get(default_id)
     row["printing_count"] = len(card_prints)
     row["printing"] = None
     if chosen:
@@ -241,6 +251,7 @@ def _add_printing(row: dict, card_prints: list[dict], printing_id: str | None) -
             k: chosen[k]
             for k in ("id", "set_code", "set_name", "collector_number", "released_at", "finishes")
         }
+        row["printing"]["is_default"] = chosen["id"] != printing_id
         for k in ("image_normal", "image_small", "image_back", "set_name", "artist", "rarity"):
             row[k] = chosen[k]
         row["prices"] = chosen["prices"]

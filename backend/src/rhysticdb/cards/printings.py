@@ -176,3 +176,54 @@ def find(
             return found["id"]
     row = conn.execute(sql + f" {_ORDER} LIMIT 1", args).fetchone()
     return row["id"] if row else None
+
+
+# Default basic lands -----------------------------------------------------------
+
+# Kept in app_state as JSON {oracle_id: printing id}; used by every deck that has no printing of
+# its own for that land.
+BASICS_KEY = "default_basics"
+COMMON_BASICS = ("Plains", "Island", "Swamp", "Mountain", "Forest")
+OTHER_BASICS = ("Wastes", *(f"Snow-Covered {n}" for n in (*COMMON_BASICS, "Wastes")))
+
+
+def basic_defaults(conn: sqlite3.Connection) -> dict[str, str]:
+    return json.loads(get_state(conn, BASICS_KEY) or "{}")
+
+
+def basics(conn: sqlite3.Connection) -> list[dict]:
+    """The basic lands in the usual order, each with its default printing (or None)."""
+    names = (*COMMON_BASICS, *OTHER_BASICS)
+    rows = conn.execute(
+        f"""SELECT oracle_id, name, image_normal FROM cards
+            WHERE name IN ({",".join("?" * len(names))}) AND type_line LIKE 'Basic %'""",
+        names,
+    ).fetchall()
+    chosen = basic_defaults(conn)
+    out = []
+    for r in sorted(rows, key=lambda r: names.index(r["name"])):
+        p = get(conn, chosen[r["oracle_id"]]) if r["oracle_id"] in chosen else None
+        out.append(
+            {
+                "oracle_id": r["oracle_id"],
+                "name": r["name"],
+                "common": r["name"] in COMMON_BASICS,
+                "image_normal": (p or r)["image_normal"],
+                "printing": p,
+            }
+        )
+    return out
+
+
+def set_basic_default(conn: sqlite3.Connection, oracle_id: str, printing_id: str | None) -> None:
+    if oracle_id not in {b["oracle_id"] for b in basics(conn)}:
+        raise ValueError("That is not a basic land")
+    chosen = basic_defaults(conn)
+    chosen.pop(oracle_id, None)
+    if printing_id:
+        p = get(conn, printing_id)
+        if p is None or p["oracle_id"] != oracle_id:
+            raise ValueError("That printing is not a printing of this land")
+        chosen[oracle_id] = printing_id
+    with conn:
+        set_state(conn, BASICS_KEY, json.dumps(chosen) if chosen else None)
