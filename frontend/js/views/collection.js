@@ -1,41 +1,71 @@
 // Deck / cube viewer and editor.
 import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
-import { attachAutocomplete, cardImage, esc, openCardModal, openModal, toast } from "../ui.js";
+import { attachAutocomplete, cardImage, closeModal, esc, manaCost, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
+import { renderHand } from "./hand.js";
 import { releaseSuggestions, renderSuggestions, suggestionViewLabel, toggleSuggestionView } from "./suggestions.js";
 import { renderTags } from "./tags.js";
 
 const BOARD_LABELS = { main: "Main deck", side: "Sideboard", maybe: "Maybeboard" };
 const CUBE_BOARD_LABELS = { main: "Cube", maybe: "Maybeboard" };
+// Two stacked cards: the button that opens a row's "move to board" menu.
+const BOARD_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5" y="1.5" width="8" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="4" width="8" height="10.5" rx="1.5" fill="var(--panel)" stroke="currentColor" stroke-width="1.3"/></svg>`;
+
+// Close any open board menu when clicking elsewhere (registered once for the whole app).
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".board-menu:not([hidden])").forEach((m) => {
+    if (!m.parentElement.contains(e.target)) m.hidden = true;
+  });
+});
 const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land"];
 const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 const COLOR_ORDER = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"];
 
 let viewMode = "list"; // "list" or "visual", remembered while the app is open
-let tab = "cards"; // "cards", "stats" or "tags"
+let tab = "cards"; // "cards", "stats", "hand", "tags" or "suggest"
 
-function typeGroup(card) {
-  const front = (card.type_line || "").split(" // ")[0];
-  return TYPE_ORDER.find((t) => front.includes(t)) || "Other";
+const front = (card) => (card.type_line || "").split(" // ")[0];
+const isLand = (card) => front(card).includes("Land") && !front(card).includes("Creature");
+const UNTAGGED = "Untagged";
+const MV_ORDER = ["0", "1", "2", "3", "4", "5", "6", "7+", "Lands"];
+
+// Ways to group the card list: how to name a card's group, and the order of the groups.
+const GROUPINGS = {
+  type: { label: "Card type", of: (c) => TYPE_ORDER.find((t) => front(c).includes(t)) || "Other", order: () => [...TYPE_ORDER, "Other"] },
+  mv: { label: "Mana value", of: (c) => (isLand(c) ? "Lands" : MV_ORDER[Math.min(Math.floor(c.cmc || 0), 7)]), order: () => MV_ORDER },
+  color: {
+    label: "Colour",
+    of: (c) => (isLand(c) ? "Lands" : (c.colors || []).length > 1 ? "Multicolor" : (c.colors || []).length ? COLOR_NAMES[c.colors[0]] : "Colorless"),
+    order: () => COLOR_ORDER,
+  },
+  tag: {
+    label: "Custom tag",
+    of: (c) => c.tag || UNTAGGED,
+    order: (cards) => [...[...new Set(cards.map((c) => c.tag).filter(Boolean))].sort((a, b) => a.localeCompare(b)), UNTAGGED],
+  },
+};
+const SORTS = {
+  name: { label: "Name", cmp: (a, b) => a.name.localeCompare(b.name) },
+  mv: { label: "Mana value", cmp: (a, b) => (a.cmc || 0) - (b.cmc || 0) || a.name.localeCompare(b.name) },
+};
+
+// Group and sort choices, remembered per kind (deck or cube) in this browser.
+function listPrefs(kind) {
+  const saved = JSON.parse(localStorage.getItem(`list-prefs-${kind}`) || "{}");
+  return { group: GROUPINGS[saved.group] ? saved.group : kind === "cube" ? "color" : "type", sort: SORTS[saved.sort] ? saved.sort : "mv" };
+}
+const saveListPrefs = (kind, prefs) => localStorage.setItem(`list-prefs-${kind}`, JSON.stringify(prefs));
+
+function groupCards(cards, prefs) {
+  const g = GROUPINGS[prefs.group];
+  const groups = new Map(g.order(cards).map((name) => [name, []]));
+  for (const c of cards) groups.get(g.of(c))?.push(c);
+  return [...groups].filter(([, list]) => list.length).map(([name, list]) => [name, list.sort(SORTS[prefs.sort].cmp)]);
 }
 
-function colorGroup(card) {
-  const front = (card.type_line || "").split(" // ")[0];
-  if (front.includes("Land") && !front.includes("Creature")) return "Lands";
-  const colors = card.colors || [];
-  if (colors.length > 1) return "Multicolor";
-  if (colors.length === 0) return "Colorless";
-  return COLOR_NAMES[colors[0]];
-}
-
-function groupCards(cards, kind) {
-  const by = kind === "cube" ? colorGroup : typeGroup;
-  const order = kind === "cube" ? COLOR_ORDER : [...TYPE_ORDER, "Other"];
-  const groups = new Map(order.map((g) => [g, []]));
-  for (const c of cards) groups.get(by(c)).push(c);
-  return [...groups].filter(([, list]) => list.length);
-}
+const tagChip = (c) =>
+  `<button class="tag-chip ${c.tag ? "" : "empty"}" data-act="tag" title="${c.tag ? "Change or remove the custom tag" : "Give this card a custom tag, to group the deck by"}">${c.tag ? esc(c.tag) : "+ tag"}</button>`;
 
 function reportHtml(r) {
   if (!r) return "";
@@ -97,7 +127,9 @@ export async function renderCollection(root, id) {
     const flag = issues.length
       ? `<span class="flag ${issues.some((i) => i.level === "error") ? "error" : "warning"}" title="${esc(issues.map((i) => i.message).join("\n"))}">!</span>`
       : "";
-    const moveOpts = boards.map((b) => `<option value="${b}" ${b === c.board ? "selected" : ""}>${labels[b]}</option>`).join("");
+    const moveOpts = boards
+      .map((b) => `<button type="button" data-act="move" data-to="${b}" class="${b === c.board ? "on" : ""}" role="menuitem">${labels[b]}</button>`)
+      .join("");
     return `
       <div class="card-row" data-oid="${esc(c.oracle_id)}" data-board="${c.board}">
         <button class="icon" data-act="dec" title="One less">−</button>
@@ -105,8 +137,12 @@ export async function renderCollection(root, id) {
         <button class="icon" data-act="inc" title="One more">+</button>
         <a class="card-name" data-act="details" data-preview="${esc(c.image_normal || "")}">${esc(c.name)}</a>
         ${flag}
-        <span class="mana">${esc(c.mana_cost)}</span>
-        <select data-act="move" title="Move to another board">${moveOpts}</select>
+        ${tagChip(c)}
+        <span class="mana">${manaCost(c.mana_cost)}</span>
+        <span class="board-pick">
+          <button type="button" class="icon board-btn" data-act="board-menu" title="${labels[c.board]}: click to move to another board" aria-haspopup="menu">${BOARD_ICON}<span class="caret">▾</span></button>
+          <span class="board-menu" role="menu" hidden>${moveOpts}</span>
+        </span>
         <button class="icon danger" data-act="remove" title="Remove">×</button>
       </div>`;
   }
@@ -116,7 +152,7 @@ export async function renderCollection(root, id) {
       <div class="tile" data-oid="${esc(c.oracle_id)}" data-board="${c.board}">
         ${cardImage(c, `data-act="details"`)}
         <div class="tile-bar">
-          <span class="have">${c.quantity}x</span><span class="spacer"></span>
+          <span class="have">${c.quantity}x</span><span class="tile-tag">${tagChip(c)}</span><span class="spacer"></span>
           <button class="icon" data-act="dec" title="One less">−</button>
           <button class="icon" data-act="inc" title="One more">+</button>
           <button class="icon danger" data-act="remove" title="Remove">×</button>
@@ -127,7 +163,7 @@ export async function renderCollection(root, id) {
   function boardHtml(board) {
     const cards = d.cards.filter((c) => c.board === board);
     if (!cards.length && board !== "main") return "";
-    const groups = groupCards(cards, d.kind)
+    const groups = groupCards(cards, listPrefs(d.kind))
       .map(([name, list]) => {
         const n = list.reduce((s, c) => s + c.quantity, 0);
         const body = viewMode === "list" ? `<div class="rows">${list.map(rowHtml).join("")}</div>` : `<div class="grid small-grid">${list.map(tileHtml).join("")}</div>`;
@@ -181,11 +217,12 @@ export async function renderCollection(root, id) {
         </div>
       </form>
       <div class="tabs" role="tablist">
-        ${[["cards", "Cards"], ["stats", "Mana curve"], ["tags", "Tags"], ["suggest", "Suggestions"]]
+        ${[["cards", "Cards"], ["stats", "Mana curve"], ...(d.kind === "deck" ? [["hand", "Sample hand"]] : []), ["tags", "Tags"], ["suggest", "Suggestions"]]
           .map(([k, label]) => `<button role="tab" data-tab="${k}" class="${tab === k ? "current" : ""}">${label}</button>`)
           .join("")}
       </div>
-      ${tab === "stats" ? statsHtml(d.stats) : ""}
+      ${tab === "stats" ? statsHtml(d) : ""}
+      ${tab === "hand" ? `<div id="hand-panel"></div>` : ""}
       ${tab === "tags" ? `<div id="tags-panel"></div>` : ""}
       ${tab === "suggest" ? `<div id="suggest-panel"></div>` : ""}
       ${tab === "cards" ? cardsTabHtml() : ""}`;
@@ -197,14 +234,51 @@ export async function renderCollection(root, id) {
       <div id="report">${reportHtml(report)}</div>
       ${d.issues.length ? `<ul class="issues">${d.issues.map((i) => `<li class="${i.level}">${esc(i.message)}</li>`).join("")}</ul>` : ""}
       <form id="add" class="row panel">
-        <input id="add-name" list="add-sugg" placeholder="Add a card by name" autocomplete="off" />
-        <datalist id="add-sugg"></datalist>
+        <input id="add-name" placeholder="Add a card by name (Tab completes)" />
         <input id="add-qty" type="number" min="1" max="100" value="1" title="Copies" />
         <select id="add-board">${boards.map((b) => `<option value="${b}">${labels[b]}</option>`).join("")}</select>
         <button>Add</button>
         <a href="#/search" id="to-search">or browse Search</a>
       </form>
+      ${listOptionsHtml()}
       ${boards.map(boardHtml).join("")}`;
+  }
+
+  function listOptionsHtml() {
+    const prefs = listPrefs(d.kind);
+    const opts = (all, cur) => Object.entries(all).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v.label}</option>`).join("");
+    return `<div class="row list-options small">
+        <label>Group by <select id="group-by">${opts(GROUPINGS, prefs.group)}</select></label>
+        <label>Sort by <select id="sort-by">${opts(SORTS, prefs.sort)}</select></label>
+      </div>`;
+  }
+
+  // A small popup to set, change or remove a card's custom tag, with the deck's tags to pick from.
+  function openTagEditor(card) {
+    const url = `/api/collections/${d.id}/cards/${card.board}/${encodeURIComponent(card.oracle_id)}`;
+    const used = [...new Set(d.cards.map((c) => c.tag).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    openModal(`
+      <h2>Custom tag for ${esc(card.name)}</h2>
+      <p class="muted small">Your own label (for example "Removal" or "Win conditions"). Group the list by "Custom tag" to see the deck in these groups.</p>
+      <form id="tag-form" class="row">
+        <input id="tag-input" maxlength="40" value="${esc(card.tag || "")}" placeholder="Tag name" autocomplete="off" />
+        <button>Save</button>
+        ${card.tag ? `<button type="button" id="tag-clear" class="secondary">Remove tag</button>` : ""}
+      </form>
+      ${used.length ? `<p class="small">Tags in this ${d.kind}: ${used.map((t) => `<button type="button" class="tag-chip" data-pick="${esc(t)}">${esc(t)}</button>`).join(" ")}</p>` : ""}`);
+    const save = async (tag) => {
+      closeModal();
+      await call(api(url, { method: "PATCH", body: { tag } }));
+    };
+    const input = document.getElementById("tag-input");
+    input.focus();
+    input.select();
+    document.getElementById("tag-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      save(input.value.trim());
+    });
+    document.getElementById("tag-clear")?.addEventListener("click", () => save(""));
+    document.querySelectorAll("#modal-body [data-pick]").forEach((b) => b.addEventListener("click", () => save(b.dataset.pick)));
   }
 
   function bind() {
@@ -254,7 +328,8 @@ export async function renderCollection(root, id) {
         render();
       }),
     );
-    if (tab === "stats") bindStats(root, d.stats);
+    if (tab === "stats") bindStats(root, d, render);
+    if (tab === "hand") renderHand($("#hand-panel"), d);
     if (tab === "tags") renderTags($("#tags-panel"), d);
     if (tab === "suggest") renderSuggestions($("#suggest-panel"), d, (detail) => apply(detail));
 
@@ -319,7 +394,15 @@ export async function renderCollection(root, id) {
 
     if (tab !== "cards") return; // the rest only exists on the Cards tab
 
-    attachAutocomplete($("#add-name"), $("#add-sugg"), async (q) =>
+    $("#group-by").addEventListener("change", (e) => {
+      saveListPrefs(d.kind, { ...listPrefs(d.kind), group: e.target.value });
+      render();
+    });
+    $("#sort-by").addEventListener("change", (e) => {
+      saveListPrefs(d.kind, { ...listPrefs(d.kind), sort: e.target.value });
+      render();
+    });
+    attachAutocomplete($("#add-name"), async (q) =>
       (await api(`/api/cards/local/autocomplete?q=${encodeURIComponent(q)}`)).map((c) => c.name),
     );
     $("#add").addEventListener("submit", async (e) => {
@@ -337,7 +420,6 @@ export async function renderCollection(root, id) {
     // Card rows and tiles (event delegation).
     root.querySelectorAll(".board").forEach((section) => {
       section.addEventListener("click", onCardAction);
-      section.addEventListener("change", onCardAction);
     });
   }
 
@@ -346,19 +428,28 @@ export async function renderCollection(root, id) {
     const holder = e.target.closest("[data-oid]");
     if (!el || !holder) return;
     const act = el.dataset.act;
-    if (act === "move" && e.type !== "change") return;
-    if (act !== "move" && e.type === "change") return;
+    if (act === "board-menu") {
+      const menu = el.nextElementSibling;
+      document.querySelectorAll(".board-menu").forEach((m) => m !== menu && (m.hidden = true));
+      menu.hidden = !menu.hidden;
+      return;
+    }
     const { oid, board } = holder.dataset;
     const card = d.cards.find((c) => c.oracle_id === oid && c.board === board);
     const url = `/api/collections/${d.id}/cards/${board}/${encodeURIComponent(oid)}`;
     if (act === "details") return openCardModal(card);
+    if (act === "tag") return openTagEditor(card);
     if (act === "inc") {
       // Goes through "add" so the format check applies.
       return call(api(`/api/collections/${d.id}/cards`, { method: "POST", body: { oracle_id: oid, board, quantity: 1 } }));
     }
     if (act === "dec") return call(api(url, { method: "PATCH", body: { quantity: card.quantity - 1 } }));
     if (act === "remove") return call(api(url, { method: "DELETE" }));
-    if (act === "move") return call(api(url, { method: "PATCH", body: { new_board: el.value } }));
+    if (act === "move") {
+      el.parentElement.hidden = true;
+      if (el.dataset.to === board) return;
+      return call(api(url, { method: "PATCH", body: { new_board: el.dataset.to } }));
+    }
   }
 
   // The header's Building menu changed something: redraw just the status, so notes being typed

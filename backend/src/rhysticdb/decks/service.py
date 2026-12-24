@@ -160,8 +160,9 @@ def duplicate(conn: sqlite3.Connection, collection_id: int, name: str | None = N
         )
         new_id = cur.lastrowid
         conn.execute(
-            "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity) "
-            "SELECT ?, oracle_id, board, quantity FROM collection_cards WHERE collection_id = ?",
+            "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity, tag) "
+            "SELECT ?, oracle_id, board, quantity, tag FROM collection_cards "
+            "WHERE collection_id = ?",
             (new_id, collection_id),
         )
     return _row(conn, new_id)
@@ -196,7 +197,7 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
     """Collection with its cards (full card info), board counts and validation issues."""
     info = _row(conn, collection_id)
     entries = conn.execute(
-        "SELECT oracle_id, board, quantity FROM collection_cards WHERE collection_id = ?",
+        "SELECT oracle_id, board, quantity, tag FROM collection_cards WHERE collection_id = ?",
         (collection_id,),
     ).fetchall()
     card_info = cards.get_cards(conn, (e["oracle_id"] for e in entries))
@@ -207,7 +208,7 @@ def detail(conn: sqlite3.Connection, collection_id: int) -> dict:
             "type_line": "", "oracle_text": "", "legalities": {}, "colors": [],
             "color_identity": [], "keywords": [], "cmc": 0, "mana_cost": "",
         }  # fmt: skip
-        rows.append({**card, "board": e["board"], "quantity": e["quantity"]})
+        rows.append({**card, "board": e["board"], "quantity": e["quantity"], "tag": e["tag"]})
     rows.sort(key=lambda r: (r.get("cmc") or 0, r["name"]))
     counts = {b: 0 for b in BOARDS[info["kind"]]}
     for r in rows:
@@ -266,12 +267,14 @@ def set_card(
     board: str,
     quantity: int | None = None,
     new_board: str | None = None,
+    tag: str | None = None,
 ) -> None:
-    """Change the quantity of a card (0 removes it) and/or move it to another board."""
+    """Change the quantity of a card (0 removes it), move it to another board and/or set its
+    custom tag ("" clears it). The tag moves with the card."""
     info = _row(conn, collection_id)
     _check_board(info["kind"], board)
     row = conn.execute(
-        "SELECT quantity FROM collection_cards WHERE collection_id = ? AND oracle_id = ? "
+        "SELECT quantity, tag FROM collection_cards WHERE collection_id = ? AND oracle_id = ? "
         "AND board = ?",
         (collection_id, oracle_id, board),
     ).fetchone()
@@ -282,6 +285,7 @@ def set_card(
         raise InvalidRequest("Quantity cannot be negative")
     target = new_board or board
     _check_board(info["kind"], target)
+    new_tag = row["tag"] if tag is None else (" ".join(tag.split())[:40] or None)
     with conn:
         conn.execute(
             "DELETE FROM collection_cards WHERE collection_id = ? AND oracle_id = ? AND board = ?",
@@ -289,10 +293,11 @@ def set_card(
         )
         if qty > 0:
             conn.execute(
-                "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
-                "DO UPDATE SET quantity = quantity + excluded.quantity",
-                (collection_id, oracle_id, target, qty),
+                "INSERT INTO collection_cards (collection_id, oracle_id, board, quantity, tag) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(collection_id, oracle_id, board) "
+                "DO UPDATE SET quantity = quantity + excluded.quantity, "
+                "tag = COALESCE(tag, excluded.tag)",
+                (collection_id, oracle_id, target, qty, new_tag),
             )
         _touch(conn, collection_id)
 

@@ -142,3 +142,36 @@ def test_tag_visibility_endpoints(client):
     r = client.put("/api/tags/t-burn/visibility", json={"hidden": None})
     assert r.json()["hidden"] is False
     assert client.put("/api/tags/nope/visibility", json={"hidden": True}).status_code == 404
+
+
+def test_custom_tags(client):
+    deck = client.post(
+        "/api/collections", json={"kind": "deck", "name": "Tagged", "list": "4 Lightning Bolt"}
+    ).json()
+    url = f"/api/collections/{deck['id']}/cards/main/bolt"
+
+    r = client.patch(url, json={"tag": "  Burn   spells "})
+    assert [c["tag"] for c in r.json()["cards"]] == ["Burn spells"]
+
+    # The tag moves with the card and is copied by Duplicate.
+    r = client.patch(url, json={"new_board": "side"})
+    assert r.json()["cards"][0]["board"] == "side" and r.json()["cards"][0]["tag"] == "Burn spells"
+    copy = client.post(f"/api/collections/{deck['id']}/duplicate", json={}).json()
+    assert client.get(f"/api/collections/{copy['id']}").json()["cards"][0]["tag"] == "Burn spells"
+
+    r = client.patch(f"/api/collections/{deck['id']}/cards/side/bolt", json={"tag": ""})
+    assert r.json()["cards"][0]["tag"] is None
+    too_long = client.patch(
+        f"/api/collections/{deck['id']}/cards/side/bolt", json={"tag": "x" * 41}
+    )
+    assert too_long.status_code == 422
+
+
+def test_icon_list(client):
+    names = client.get("/api/icons").json()
+    assert {"W", "U", "B", "R", "G", "C", "0", "2", "20", "X", "WU", "2W", "GP", "T"} <= set(names)
+
+
+def test_page_files_are_revalidated(client):
+    assert client.get("/style.css").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/api/formats").headers

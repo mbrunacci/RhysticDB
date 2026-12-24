@@ -52,6 +52,21 @@ uv run python -m rhysticdb.meta winrates --format modern
 How the analysis works (synergy, archetypes, playstyles, win rates, theme suggestions) is
 described in [METAGAME.md](METAGAME.md).
 
+## Mana symbols
+
+Every mana symbol in the app (mana costs, colour pips and symbols in rules text) is drawn by
+`manaSymbol()` in `frontend/js/ui.js`, from `frontend/icons/<name>.svg`. File names follow
+Scryfall's: the symbol without braces or slashes, so `{2}` is `2.svg`, `{X}` is `X.svg`,
+`{W/U}` is `WU.svg`, `{2/W}` is `2W.svg`, `{G/P}` is `GP.svg` and `{G/U/P}` would be `GUP.svg`
+(`{∞}` and `{½}` are `INFINITY.svg` and `HALF.svg`). The app asks `/api/icons` which files exist
+when it starts, so dropping in a new SVG and reloading the page is all it takes.
+
+The icons cover 0 to 20, 100, 1000000, X Y Z, the five colours, colourless, snow, all ten
+hybrids, 2/colour, Phyrexian, tap and untap. Most were cut out of one large sheet of symbols.
+A symbol with no file is still drawn: a hybrid (like `{C/W}` or `{G/U/P}`) is put together from
+its two halves, and anything else (like `{E}` or `{21}`) becomes a grey disc with its text, in
+the same colours and font as the icons.
+
 ## Notebooks
 
 The notebooks are generated from Python scripts, so their code is easy to review:

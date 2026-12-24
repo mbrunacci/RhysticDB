@@ -72,6 +72,7 @@ class CardAdd(BaseModel):
 class CardChange(BaseModel):
     quantity: int | None = Field(None, ge=0, le=100)
     new_board: Board | None = None
+    tag: str | None = Field(None, max_length=40)  # custom tag; "" removes it
 
 
 class ImportRequest(BaseModel):
@@ -234,7 +235,9 @@ def change_card(
     conn: sqlite3.Connection = Conn,
 ) -> dict:
     try:
-        service.set_card(conn, collection_id, oracle_id, board, body.quantity, body.new_board)
+        service.set_card(
+            conn, collection_id, oracle_id, board, body.quantity, body.new_board, body.tag
+        )
         return service.detail(conn, collection_id)
     except ERRORS as e:
         raise _http(e) from e

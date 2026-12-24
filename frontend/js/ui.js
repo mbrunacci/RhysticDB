@@ -87,7 +87,7 @@ export function cardDetailsHtml(c) {
       <div>
         <h2>${esc(c.name)} <small class="mana">${esc(c.mana_cost)}</small></h2>
         <p><strong>${esc(c.type_line)}</strong></p>
-        <pre>${esc(c.oracle_text)}</pre>
+        <pre>${symbolText(c.oracle_text)}</pre>
         ${c.set_name ? `<p class="muted">${esc(c.set_name)}${c.artist ? `, illustrated by ${esc(c.artist)}` : ""}</p>` : ""}
         <div class="legal">${legal}</div>
         <p>${c.oracle_id && !c.noPageLink ? `<a href="#/card/${esc(c.oracle_id)}">Card page (tournament play, similar cards)</a> &middot; ` : ""}
@@ -123,34 +123,210 @@ export async function fillTags(box, oracleId) {
   }
 }
 
-// Debounced autocomplete into a <datalist>.
-export function attachAutocomplete(input, datalist, fetcher, delay = 250) {
+// Card name autocomplete: our own dropdown, positioned right under the input (a <datalist>
+// is drawn by the browser wherever it likes). Arrow keys move through the names, Tab fills in
+// the highlighted name (the top one by default), and Enter on an unfinished name picks it too
+// before the form is submitted. `fetcher(q)` returns a list of names.
+export function attachAutocomplete(input, fetcher, delay = 200) {
+  const wrap = document.createElement("span");
+  wrap.className = "ac-wrap";
+  input.replaceWith(wrap);
+  wrap.appendChild(input);
+  const list = document.createElement("ul");
+  list.className = "ac-list";
+  list.setAttribute("role", "listbox");
+  list.hidden = true;
+  wrap.appendChild(list);
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("aria-autocomplete", "list");
+
+  let items = [];
+  let pick = 0; // highlighted item
   let timer;
+  let seq = 0; // only the newest answer counts
+  let pending = null; // the request in flight, so Enter can wait for it
+
+  const show = () => {
+    list.innerHTML = items
+      .map((n, i) => `<li role="option" data-i="${i}" class="${i === pick ? "on" : ""}" aria-selected="${i === pick}">${esc(n)}</li>`)
+      .join("");
+    list.hidden = !items.length || document.activeElement !== input;
+  };
+  const close = () => (list.hidden = true);
+
+  function load(q) {
+    const mine = ++seq;
+    pending = fetcher(q)
+      .then((found) => {
+        if (mine !== seq) return items;
+        const before = items[pick];
+        items = found.slice(0, 10);
+        pick = Math.max(0, items.indexOf(before)); // keep the highlighted card if still listed
+        show();
+        return items;
+      })
+      .catch(() => items) // suggestions are best effort
+      .finally(() => mine === seq && (pending = null));
+    return pending;
+  }
+
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const q = input.value.trim();
-    if (q.length < 2) return;
-    timer = setTimeout(async () => {
-      try {
-        const items = await fetcher(q);
-        datalist.innerHTML = items.map((n) => `<option value="${esc(n)}">`).join("");
-      } catch {
-        /* suggestions are best effort */
-      }
-    }, delay);
+    if (q.length < 2) {
+      seq++;
+      items = [];
+      pending = null;
+      return close();
+    }
+    timer = setTimeout(() => load(q), delay);
   });
+
+  // The names for what is typed now, waiting for (or starting) the request if needed.
+  async function current() {
+    const q = input.value.trim();
+    if (q.length < 2) return [];
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+      if (!pending) return load(q);
+    }
+    return pending ? pending : items;
+  }
+
+  const choose = (name) => {
+    input.value = name;
+    items = [];
+    close();
+  };
+  // Like the server, compare names without case, spaces and punctuation ("basris lieutenant").
+  const squash = (s) => s.toLowerCase().replace(/[\s'’\-,.:!?"/&()]/g, "");
+  const exact = (names) => names.some((n) => squash(n) === squash(input.value));
+
+  input.addEventListener("keydown", async (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      pick = (pick + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+      return show();
+    }
+    if (e.key === "Escape" && !list.hidden) {
+      e.stopPropagation();
+      return close();
+    }
+    if (e.key === "Tab" && !e.shiftKey && input.value.trim().length >= 2) {
+      if (!items.length && !timer && !pending) return; // nothing to complete: Tab moves on
+      e.preventDefault();
+      const names = await current();
+      if (names.length) choose(names[Math.min(pick, names.length - 1)]);
+      return;
+    }
+    if (e.key === "Enter" && input.form) {
+      e.preventDefault();
+      const names = await current();
+      if (names.length && !exact(names)) choose(names[Math.min(pick, names.length - 1)]);
+      close();
+      input.form.requestSubmit();
+    }
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li");
+    if (!li) return;
+    e.preventDefault(); // keep the focus in the input
+    choose(items[Number(li.dataset.i)]);
+  });
+  // The row under the mouse is the highlighted one, so Tab and Enter take what you see.
+  list.addEventListener("mousemove", (e) => {
+    const li = e.target.closest("li");
+    if (li && Number(li.dataset.i) !== pick) {
+      pick = Number(li.dataset.i);
+      show();
+    }
+  });
+  input.addEventListener("blur", close);
+  input.addEventListener("focus", show);
 }
 
-// Mana symbols from frontend/icons (W U B R G C) and the Land icon.
-const SYMBOLS = new Set(["W", "U", "B", "R", "G", "C", "Land"]);
-export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${name}.svg" alt="" aria-hidden="true" />`;
+// Mana symbols -------------------------------------------------------------------------------
+//
+// Every symbol is drawn by `manaSymbol`, from frontend/icons/<name>.svg. File names follow
+// Scryfall's: the symbol without braces or slashes, so {W} is W.svg, {2} is 2.svg, {W/U} is
+// WU.svg, {2/W} is 2W.svg, {G/P} is GP.svg and {G/U/P} is GUP.svg ({∞} and {½} are INFINITY.svg
+// and HALF.svg). The list of files comes from /api/icons when the app starts, so adding an SVG
+// (then reloading the page) is all it takes to use it everywhere. A symbol with no file is still
+// drawn: a hybrid is put together from its two halves, anything else becomes a grey disc with
+// its text, in the same colours and font as the icon set.
 
-/** A mana cost like "{1}{B}{R}" drawn with the mana symbols (generic numbers as small discs). */
+let iconFiles = new Set(["W", "U", "B", "R", "G", "C", "Land", "WUBRG"]);
+
+/** Called once at startup: which icon files exist. */
+export async function loadIcons(fetchList) {
+  try {
+    iconFiles = new Set(await fetchList());
+  } catch {
+    /* keep the built-in list */
+  }
+}
+
+export const icon = (name, cls = "") => `<img class="${cls}" src="/icons/${esc(name)}.svg" alt="" aria-hidden="true" />`;
+
+const SYMBOL_NAMES = {
+  W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless", S: "Snow",
+  X: "X", Y: "Y", Z: "Z", T: "Tap", Q: "Untap", E: "Energy", P: "Phyrexian",
+  "∞": "Infinity", "½": "Half a generic mana", CHAOS: "Chaos", HW: "Half white", HR: "Half red",
+};
+const SPECIAL_FILES = { "∞": "INFINITY", "½": "HALF" };
+// Background of each half of a hybrid symbol drawn without its own file (the icon set's colours).
+const HALF_COLORS = { W: "#f8f6d8", U: "#c1d7e9", B: "#bab1ab", R: "#e49977", G: "#a3c095", C: "#cac5c0" };
+
+const symbolFile = (sym) => SPECIAL_FILES[sym] || sym.replace(/\//g, "");
+
+/** "2" -> "2 generic mana", "W/U" -> "White or Blue", "G/U/P" -> "Phyrexian Green or Blue". */
+function symbolTitle(sym) {
+  const parts = sym.split("/");
+  const phyrexian = parts.length > 1 && parts[parts.length - 1] === "P";
+  const named = (phyrexian ? parts.slice(0, -1) : parts).map((p) =>
+    /^\d+$/.test(p) ? `${p} generic mana` : SYMBOL_NAMES[p] || p,
+  );
+  return (phyrexian ? "Phyrexian " : "") + named.join(" or ");
+}
+
+/** One symbol such as "W", "2", "X", "W/U", "2/W", "G/P" or "T". `cls` adds classes ("big"). */
+export function manaSymbol(sym, cls = "") {
+  sym = String(sym).trim().toUpperCase();
+  const file = symbolFile(sym);
+  const title = esc(symbolTitle(sym));
+  if (iconFiles.has(file)) {
+    return `<img class="ms ${cls}" src="/icons/${esc(file)}.svg" alt="{${esc(sym)}}" title="${title}" />`;
+  }
+  const parts = sym.split("/");
+  const phyrexian = parts.length > 1 && parts[parts.length - 1] === "P";
+  const halves = phyrexian ? parts.slice(0, -1) : parts;
+  if (halves.length === 2) {
+    // A hybrid without its own file: a disc split corner to corner, one small symbol per half.
+    const bg = (p) => HALF_COLORS[p] || HALF_COLORS.C;
+    const part = (p) => manaSymbol(phyrexian ? `${p}/P` : p, "ms-part");
+    return `<span class="ms ms-hybrid ${cls}" title="${title}" style="--a:${bg(halves[0])};--b:${bg(halves[1])}">${part(halves[0])}${part(halves[1])}</span>`;
+  }
+  const text = phyrexian ? `${halves[0]}/P` : sym;
+  return `<span class="ms ms-text ${text.length > 2 ? "wide" : ""} ${cls}" title="${title}">${esc(text)}</span>`;
+}
+
+/** Card text with every {symbol} drawn as a symbol ("{T}: Add {G}."). */
+export function symbolText(text) {
+  return (text || "")
+    .split(/(\{[^}]+\})/)
+    .map((piece, i) => (i % 2 ? manaSymbol(piece.slice(1, -1)) : esc(piece)))
+    .join("");
+}
+
+/** A mana cost like "{1}{B}{R}" drawn with mana symbols. Cards with two costs ("Fire // Ice")
+ * show both, split by a slash. */
 export function manaCost(cost) {
-  const syms = [...(cost || "").split(" // ")[0].matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
-  return `<span class="cost" title="${esc(cost || "")}">${syms
-    .map((x) => (SYMBOLS.has(x) ? icon(x, "ms") : `<span class="ms generic">${esc(x)}</span>`))
-    .join("")}</span>`;
+  const faces = (cost || "")
+    .split(" // ")
+    .map((face) => [...face.matchAll(/\{([^}]+)\}/g)].map((m) => manaSymbol(m[1])).join(""))
+    .filter(Boolean);
+  return `<span class="cost" title="${esc(cost || "")}">${faces.join(`<span class="cost-sep">/</span>`)}</span>`;
 }
 
 /** Colour identity letters ("UR", "" for colourless) as mana symbols. */
