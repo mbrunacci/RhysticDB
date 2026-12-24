@@ -58,7 +58,8 @@ const compareBox = (options) =>
 export async function renderMeta(root, fmt) {
   const status = await load(root, "/api/meta/status");
   if (!status) return;
-  const formats = status.filter((s) => s.lists);
+  // Only formats with downloaded decklists, the one with the most data first.
+  const formats = status.filter((s) => s.lists).sort((a, b) => b.lists - a.lists);
   if (!formats.length) {
     root.innerHTML = `<h2>Meta</h2><p class="muted">No tournament data yet. Get some on the <a href="#/downloads">Downloads page</a>.</p>`;
     return;
@@ -68,6 +69,11 @@ export async function renderMeta(root, fmt) {
     <nav class="tabs" aria-label="Formats">${formats.map((f) => `<a href="#/meta/${f.format}" ${f.format === fmt ? `class="current" aria-current="page"` : ""}>${esc(f.name)} <span class="small">(${f.lists.toLocaleString()} lists)</span></a>`).join("")}</nav>
     <div id="meta-body"><p class="muted">Loading archetypes (the first visit after a start can take a minute)...</p></div>`;
   const body = root.querySelector("#meta-body");
+  if (!formats.some((f) => f.format === fmt)) {
+    // e.g. an old link or bookmark
+    body.innerHTML = `<p class="muted">No ${esc(formatName(fmt))} decklists on this computer yet. Get some on the <a href="#/downloads">Downloads page</a>.</p>`;
+    return;
+  }
   let data;
   try {
     data = await api(`/api/meta/${fmt}/archetypes`);
