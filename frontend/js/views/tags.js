@@ -2,7 +2,7 @@
 // Non-functional tags (names, print cycles, errata, trivia) are hidden by default; any tag can
 // be hidden or shown by you. Choices are stored by tag id on the server.
 import { api } from "../api.js";
-import { esc, toast } from "../ui.js";
+import { esc, toast, withDeckPicture } from "../ui.js";
 
 const opts = { boards: "main", rollup: true, showHidden: false, filter: "", showAll: false };
 const LIMIT = 40;
@@ -46,7 +46,7 @@ export async function renderTags(panel, collection) {
         <p class="muted small">${t.description ? esc(plain(t.description)) + " " : ""}${t.uri ? `<a href="${esc(t.uri)}" target="_blank" rel="noopener">Open in Tagger</a>` : ""}${t.reason ? ` <span>(${esc(t.reason)})</span>` : ""}</p>
         <ul class="tag-cards">${t.cards
           .map(
-            (c) => `<li><span data-preview="${esc(c.image_normal || "")}">${c.quantity} ${esc(c.name)}</span>${
+            (c) => `<li><span data-preview="${esc(withDeckPicture(collection, c).image_normal || "")}">${c.quantity} ${esc(c.name)}</span>${
               c.strong ? ` <span class="key" title="Strong tagging: a prime example of this tag">key card</span>` : ""
             }${c.direct ? "" : ` <span class="muted small">(via a child tag)</span>`}</li>`,
           )

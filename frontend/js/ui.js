@@ -390,6 +390,14 @@ export function cardImage(c, attrs = "") {
     <button type="button" class="flip" title="Show the other face" aria-label="Flip card">${FLIP_ICON}</button></div>`;
 }
 
+/** A card with the picture a deck shows for it: analysis results only know the default picture,
+ * the deck knows the chosen printing (the main deck's, when boards differ). */
+export function withDeckPicture(collection, card) {
+  const copies = collection.cards.filter((c) => c.oracle_id === card.oracle_id);
+  const own = copies.find((c) => c.board === "main") || copies[0];
+  return own ? { ...card, image_normal: own.image_normal, image_back: own.image_back } : card;
+}
+
 function flip(box) {
   if (!box) return;
   const back = box.classList.toggle("back");

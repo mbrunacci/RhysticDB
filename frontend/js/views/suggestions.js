@@ -9,7 +9,7 @@
 // current copy counts) until the user presses "Recalculate suggestions" or switches tabs.
 import { api } from "../api.js";
 import { formatName } from "../state.js";
-import { cardImage, creditHtml, deckButton, esc, icon, manaCost, openCardModal, pct, toast } from "../ui.js";
+import { cardImage, creditHtml, deckButton, esc, icon, manaCost, openCardModal, pct, toast, withDeckPicture } from "../ui.js";
 
 const chosenFormat = {}; // collection id -> format picked here when the deck has none
 const cache = {}; // collection id -> { key, result }
@@ -170,7 +170,7 @@ function draw(panel, collection, apply, r, stale) {
         ? cards
             .map(
               (c, i) => `<div class="tile sugg" data-oid="${esc(c.oracle_id)}" ${hide(i)}>
-                ${cardImage(c, "data-details")}
+                ${cardImage(withDeckPicture(collection, c), "data-details")}
                 <div class="sugg-why"><div><strong>${esc(c.name)}</strong>${qty(c)}</div>${info(c)}</div>
                 <div class="tile-bar"><span class="spacer"></span>${buttons(c)}</div>
               </div>`,
@@ -430,7 +430,8 @@ function draw(panel, collection, apply, r, stale) {
     return allCards().find((c) => c.oracle_id === oid)?.name || "card";
   }
   function details(oid) {
-    const own = collection.cards.find((c) => c.oracle_id === oid);
+    const copies = collection.cards.filter((c) => c.oracle_id === oid);
+    const own = copies.find((c) => c.board === "main") || copies[0];
     const s = allCards().find((c) => c.oracle_id === oid) || { oracle_id: oid, name: nameOf(oid) };
     openCardModal(own || { oracle_id: oid, name: s.name, image_normal: s.image_normal });
   }
