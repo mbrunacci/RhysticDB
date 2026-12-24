@@ -6,9 +6,12 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from rhysticdb import __version__, db
-from rhysticdb.api import analysis, collections, pages
+from rhysticdb.analysis.model import CACHE
+from rhysticdb.api import analysis, collections, downloads, pages
+from rhysticdb.api import settings as settings_api
 from rhysticdb.api.routes import router
 from rhysticdb.config import REPO_ROOT, settings
+from rhysticdb.downloads.jobs import Job, JobManager
 from rhysticdb.meta.schema import init_meta
 from rhysticdb.scryfall import ScryfallClient
 
@@ -24,7 +27,18 @@ async def lifespan(app: FastAPI):
     conn.close()
     analysis.warm_up(app.state.db_path)  # build suggestion models in the background
     app.state.scryfall = ScryfallClient()
+    app.state.bulk_index = None
+
+    def rebuild_models(job: Job) -> None:
+        """Suggestions and Meta pages work from models kept in memory: refresh them."""
+        if job.key != "scryfall:default_cards":  # printings play no part in them
+            CACHE.clear()
+        if not job.key.startswith("scryfall:") and not app.state.jobs.busy_after(job):
+            analysis.warm_up(app.state.db_path)
+
+    app.state.jobs = JobManager(app.state.db_path, on_finished=rebuild_models)
     yield
+    app.state.jobs.shutdown()
     await app.state.scryfall.aclose()
 
 
@@ -33,6 +47,8 @@ app.include_router(router)
 app.include_router(collections.router)
 app.include_router(analysis.router)
 app.include_router(pages.router)
+app.include_router(downloads.router)
+app.include_router(settings_api.router)
 
 
 @app.middleware("http")

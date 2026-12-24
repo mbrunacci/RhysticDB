@@ -9,12 +9,15 @@ What it does, in order (each step is safe to run again):
 
 1. Installs the Python dependencies (`uv sync`).
 2. Downloads Scryfall's card database and card tags, then loads them into data/rhysticdb.sqlite.
+   With --printings it also downloads every English printing with prices (about 80 MB more), so
+   decks can use any printing and show what they cost.
 3. Imports the tournament decklists from the MTGODecklistCache archive (July 2024 to June 2025).
 4. Imports recent tournaments from TopDeck.gg, if you have an API key in backend/.env.
 5. Groups each format's decklists into archetypes (needed for the Meta pages and Suggestions).
 
 The first run takes about 10 to 15 minutes. Options: --formats, --since, --topdeck-days,
---skip-cards, --skip-topdeck (see --help).
+--printings, --skip-cards, --skip-topdeck (see --help). The Downloads tab in the app does the same
+piece by piece, and is the easy way to refresh prices or add formats later.
 """
 
 from __future__ import annotations
@@ -80,6 +83,11 @@ def main() -> int:
         "--skip-cards", action="store_true", help="don't refresh the Scryfall card database"
     )
     parser.add_argument("--skip-topdeck", action="store_true", help="don't import from TopDeck.gg")
+    parser.add_argument(
+        "--printings",
+        action="store_true",
+        help="also download every printing with prices (about 80 MB more), to choose printings",
+    )
     args = parser.parse_args()
 
     for tool in ("uv", "git"):
@@ -107,6 +115,16 @@ def main() -> int:
             "download",
             "oracle_tags",
         )
+        if args.printings:
+            run(
+                "Downloading every printing with prices",
+                "uv",
+                "run",
+                "rhysticdb",
+                "bulk",
+                "download",
+                "default_cards",
+            )
         run("Loading cards into the database", "uv", "run", "rhysticdb", "cards", "import")
 
     topdeck = not args.skip_topdeck and has_topdeck_key()

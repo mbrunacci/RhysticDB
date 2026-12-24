@@ -15,7 +15,9 @@ export function toast(message, kind = "info") {
 const modal = () => document.getElementById("modal");
 
 export function openModal(html) {
-  document.getElementById("modal-body").innerHTML = html;
+  const body = document.getElementById("modal-body");
+  body.innerHTML = html;
+  body.onclick = null; // a popup's own click handler ends with it
   modal().hidden = false;
 }
 
@@ -311,6 +313,14 @@ export function manaSymbol(sym, cls = "") {
   return `<span class="ms ms-text ${text.length > 2 ? "wide" : ""} ${cls}" title="${title}">${esc(text)}</span>`;
 }
 
+/** A price in one of Scryfall's currencies: "$1.25", "€0.90", "0.42 tix" ("" when unknown). */
+export function formatPrice(value, currency) {
+  if (value == null) return "";
+  if (currency === "tix") return `${value.toFixed(2)} tix`;
+  return `${currency === "eur" ? "€" : "$"}${value.toFixed(2)}`;
+}
+export const CURRENCIES = { usd: "US dollars (TCGplayer)", eur: "Euros (Cardmarket)", tix: "MTGO tix (Cardhoarder)" };
+
 /** Card text with every {symbol} drawn as a symbol ("{T}: Add {G}."). */
 export function symbolText(text) {
   return (text || "")
@@ -380,6 +390,14 @@ export function cardImage(c, attrs = "") {
   if (!c.image_back) return img;
   return `<div class="card-img" data-front="${esc(front)}" data-back="${esc(c.image_back)}">${img}
     <button type="button" class="flip" title="Show the other face" aria-label="Flip card">${FLIP_ICON}</button></div>`;
+}
+
+/** A card with the picture a deck shows for it: analysis results only know the default picture,
+ * the deck knows the chosen printing (the main deck's, when boards differ). */
+export function withDeckPicture(collection, card) {
+  const copies = collection.cards.filter((c) => c.oracle_id === card.oracle_id);
+  const own = copies.find((c) => c.board === "main") || copies[0];
+  return own ? { ...card, image_normal: own.image_normal, image_back: own.image_back } : card;
 }
 
 function flip(box) {

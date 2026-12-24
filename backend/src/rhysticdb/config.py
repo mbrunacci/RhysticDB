@@ -23,4 +23,11 @@ class Settings(BaseSettings):
     db_path: Path = REPO_ROOT / "data" / "rhysticdb.sqlite"
 
 
+class MetaSettings(BaseSettings):
+    """The optional TopDeck.gg key. Read when needed, so adding one needs no restart."""
+
+    model_config = SettingsConfigDict(env_prefix="RHYSTICDB_", env_file=".env", extra="ignore")
+    topdeck_api_key: str | None = None
+
+
 settings = Settings()

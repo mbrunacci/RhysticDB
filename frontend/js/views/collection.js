@@ -1,9 +1,10 @@
 // Deck / cube viewer and editor.
 import { api } from "../api.js";
 import { formatOptions, refreshActive, setActive, state } from "../state.js";
-import { attachAutocomplete, cardImage, closeModal, esc, manaCost, openCardModal, openModal, toast } from "../ui.js";
+import { attachAutocomplete, cardImage, closeModal, CURRENCIES, esc, formatPrice, manaCost, openCardModal, openModal, toast } from "../ui.js";
 import { bindStats, statsHtml } from "./charts.js";
 import { renderHand } from "./hand.js";
+import { openPrintings } from "./printings.js";
 import { releaseSuggestions, renderSuggestions, suggestionViewLabel, toggleSuggestionView } from "./suggestions.js";
 import { renderTags } from "./tags.js";
 
@@ -53,7 +54,11 @@ const SORTS = {
 // Group and sort choices, remembered per kind (deck or cube) in this browser.
 function listPrefs(kind) {
   const saved = JSON.parse(localStorage.getItem(`list-prefs-${kind}`) || "{}");
-  return { group: GROUPINGS[saved.group] ? saved.group : kind === "cube" ? "color" : "type", sort: SORTS[saved.sort] ? saved.sort : "mv" };
+  return {
+    group: GROUPINGS[saved.group] ? saved.group : kind === "cube" ? "color" : "type",
+    sort: SORTS[saved.sort] ? saved.sort : "mv",
+    price: saved.price === "off" || CURRENCIES[saved.price] ? saved.price : "usd", // needs the printings data
+  };
 }
 const saveListPrefs = (kind, prefs) => localStorage.setItem(`list-prefs-${kind}`, JSON.stringify(prefs));
 
@@ -122,6 +127,26 @@ export async function renderCollection(root, id) {
     return d.issues.filter((i) => i.oracle_id === oid);
   }
 
+  // Prices (only with the printings data): one copy's price in rows, the deck total up top.
+  const currency = () => (d.printings ? listPrefs(d.kind).price : "off");
+  function priceHtml(c) {
+    const cur = currency();
+    if (cur === "off") return "";
+    const v = c.prices?.[cur];
+    const how = c.printing ? `${c.printing.set_code} printing` : "cheapest printing";
+    return `<span class="price muted small" title="One copy, ${how}">${v == null ? "–" : formatPrice(v, cur)}</span>`;
+  }
+  function totalPriceHtml() {
+    const cur = currency();
+    if (cur === "off" || !d.prices) return "";
+    const missing = d.prices[`${cur}_missing`];
+    const when = d.prices.updated_at ? ` Prices from ${d.prices.updated_at.slice(0, 10)}.` : "";
+    const what = d.kind === "deck" ? "Main deck and sideboard" : "The cube";
+    const tip = `${what}: chosen printings, else the cheapest printing of each card.${missing ? ` ${missing} cop${missing === 1 ? "y has" : "ies have"} no price.` : ""}${when}`;
+    return ` · <span class="deck-price" title="${esc(tip)}">${formatPrice(d.prices[cur], cur)}${missing ? "+" : ""}</span>`;
+  }
+  const printingLabel = (c) => (c.printing ? `${c.printing.set_name} (${c.printing.set_code} ${c.printing.collector_number})` : "");
+
   function rowHtml(c) {
     const issues = issuesFor(c.oracle_id);
     const flag = issues.length
@@ -135,10 +160,11 @@ export async function renderCollection(root, id) {
         <button class="icon" data-act="dec" title="One less">−</button>
         <span class="qty">${c.quantity}</span>
         <button class="icon" data-act="inc" title="One more">+</button>
-        <a class="card-name" data-act="details" data-preview="${esc(c.image_normal || "")}">${esc(c.name)}</a>
+        <a class="card-name" data-act="details" data-preview="${esc(c.image_normal || "")}" title="${esc(printingLabel(c))}">${esc(c.name)}</a>
         ${flag}
         ${tagChip(c)}
         <span class="mana">${manaCost(c.mana_cost)}</span>
+        ${priceHtml(c)}
         <span class="board-pick">
           <button type="button" class="icon board-btn" data-act="board-menu" title="${labels[c.board]}: click to move to another board" aria-haspopup="menu">${BOARD_ICON}<span class="caret">▾</span></button>
           <span class="board-menu" role="menu" hidden>${moveOpts}</span>
@@ -152,7 +178,7 @@ export async function renderCollection(root, id) {
       <div class="tile" data-oid="${esc(c.oracle_id)}" data-board="${c.board}">
         ${cardImage(c, `data-act="details"`)}
         <div class="tile-bar">
-          <span class="have">${c.quantity}x</span><span class="tile-tag">${tagChip(c)}</span><span class="spacer"></span>
+          <span class="have">${c.quantity}x</span><span class="tile-tag">${tagChip(c)}${priceHtml(c)}</span><span class="spacer"></span>
           <button class="icon" data-act="dec" title="One less">−</button>
           <button class="icon" data-act="inc" title="One more">+</button>
           <button class="icon danger" data-act="remove" title="Remove">×</button>
@@ -185,7 +211,7 @@ export async function renderCollection(root, id) {
   }
 
   function render() {
-    const countText = boards.map((b) => `${labels[b]} ${d.counts[b] || 0}`).join(" · ");
+    const countText = boards.map((b) => `${labels[b]} ${d.counts[b] || 0}`).join(" · ") + totalPriceHtml();
     root.innerHTML = `
       <div class="title-row">
         <input id="name" class="title-input" value="${esc(d.name)}" maxlength="200" title="Click to rename" />
@@ -250,7 +276,40 @@ export async function renderCollection(root, id) {
     return `<div class="row list-options small">
         <label>Group by <select id="group-by">${opts(GROUPINGS, prefs.group)}</select></label>
         <label>Sort by <select id="sort-by">${opts(SORTS, prefs.sort)}</select></label>
+        ${d.printings ? `<label>Prices <select id="price-in">${opts({ off: { label: "Hide" }, ...Object.fromEntries(Object.entries(CURRENCIES).map(([k, v]) => [k, { label: v }])) }, prefs.price)}</select></label>` : ""}
       </div>`;
+  }
+
+  // Card details from a deck: the usual popup plus which printing the deck uses.
+  function openDetails(card) {
+    openCardModal(card);
+    if (!d.printings) return;
+    const p = card.printing;
+    const current = p ? `${esc(p.set_name)} (${esc(p.set_code)} ${esc(p.collector_number)})${p.is_default ? ", your default for all decks" : ""}` : "Default picture; prices use the cheapest printing";
+    document.getElementById("modal-tags")?.insertAdjacentHTML(
+      "beforebegin",
+      `<div class="printing-box"><h4>Printing in this ${d.kind}</h4>
+        <p class="small">${current} <button type="button" id="choose-printing" class="secondary">Choose printing${card.printing_count ? ` (${card.printing_count})` : ""}</button></p></div>`,
+    );
+    document.getElementById("choose-printing").addEventListener("click", () => openPrintingPicker(card));
+  }
+
+  // Every printing of a card as pictures; clicking one makes the deck use it.
+  function openPrintingPicker(card) {
+    const url = `/api/collections/${d.id}/cards/${card.board}/${encodeURIComponent(card.oracle_id)}`;
+    const basic = (card.type_line || "").startsWith("Basic ");
+    openPrintings({
+      card,
+      chosenId: card.printing && !card.printing.is_default ? card.printing.id : "",
+      currency: currency() === "off" ? "usd" : currency(),
+      note: `This ${d.kind} only changes its picture, price and the set code in exports.${basic ? ` To choose one for all your decks, go to <a href="#/settings">Settings</a>.` : ""}`,
+      defaultLabel: basic ? "Use my default from Settings" : "Use the default picture (cheapest price)",
+      onPick: async (id) => {
+        const result = await call(api(url, { method: "PATCH", body: { printing_id: id } }));
+        if (result === undefined) return false;
+        toast(id ? "Printing chosen" : "Back to the default printing");
+      },
+    });
   }
 
   // A small popup to set, change or remove a card's custom tag, with the deck's tags to pick from.
@@ -398,6 +457,10 @@ export async function renderCollection(root, id) {
       saveListPrefs(d.kind, { ...listPrefs(d.kind), group: e.target.value });
       render();
     });
+    $("#price-in")?.addEventListener("change", (e) => {
+      saveListPrefs(d.kind, { ...listPrefs(d.kind), price: e.target.value });
+      render();
+    });
     $("#sort-by").addEventListener("change", (e) => {
       saveListPrefs(d.kind, { ...listPrefs(d.kind), sort: e.target.value });
       render();
@@ -437,7 +500,7 @@ export async function renderCollection(root, id) {
     const { oid, board } = holder.dataset;
     const card = d.cards.find((c) => c.oracle_id === oid && c.board === board);
     const url = `/api/collections/${d.id}/cards/${board}/${encodeURIComponent(oid)}`;
-    if (act === "details") return openCardModal(card);
+    if (act === "details") return openDetails(card);
     if (act === "tag") return openTagEditor(card);
     if (act === "inc") {
       // Goes through "add" so the format check applies.

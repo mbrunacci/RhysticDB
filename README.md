@@ -22,6 +22,10 @@ version.
 - Each deck has a mana curve (split by creatures, colour or card type) with a full card type
   breakdown, a sample hand to draw and mulligan, a breakdown of what its cards do (based on
   [Scryfall Tagger](https://tagger.scryfall.com) tags, which you can hide or show), and notes.
+- Optional: choose which printing of each card a deck uses, and see what cards and the whole
+  deck cost (US dollars, euros or MTGO tix). Pasted lists and exports keep set codes like
+  `4 Lightning Bolt (2X2) 117`. The Settings tab holds your favourite basic lands, used in every
+  deck. See "Optional: printings and prices" below.
 
 **Learn from the metagame**
 - **Meta pages** for each format: its archetypes (found automatically by grouping decklists),
@@ -37,6 +41,11 @@ version.
 - Card suggestions, balanced with a slider between what competitive decks play and what fits
   your deck's own theme, so niche decks keep their identity.
 
+**Manage your data** (Downloads tab)
+- See which card data and tournament decklists you have, how old they are and how much disk
+  space they use, and download or update them with a button: cards, card tags, printings and
+  prices, and per format the archive and recent tournaments.
+
 ## Getting started
 
 You need [Git](https://git-scm.com/downloads), Python 3.10 or newer and
@@ -51,8 +60,7 @@ python scripts/download_meta.py
 
 The script downloads the card database from Scryfall and the Modern and Pioneer tournament
 decklists, then finds the archetypes. The first run takes about 10 to 15 minutes and needs
-roughly 1 GB of disk space. Run it again whenever you want fresh card data (say, after a set
-release).
+roughly 1 GB of disk space.
 
 Then start the app:
 
@@ -63,14 +71,26 @@ uv run uvicorn rhysticdb.main:app
 
 and open <http://127.0.0.1:8000>.
 
+From then on, the **Downloads** tab in the app keeps your data fresh (say, after a set release)
+and fetches more formats: Standard, Legacy, Vintage and Pauper besides Modern and Pioneer. You
+can also skip the script: run `uv sync` in `backend/`, start the app and download what you want
+there, starting with the cards.
+
 **Optional: recent tournaments.** The archive the script uses stops in June 2025. For newer
 events, get a free [TopDeck.gg API key](https://topdeck.gg/developers), copy `.env.example` to
-`backend/.env`, put the key in it and run the script again. Few players share their lists
+`backend/.env`, put the key in it and use the Downloads tab. Few players share their lists
 there, so expect a handful of decks rather than thousands.
+
+**Optional: printings and prices.** Download "Printings and prices" in the Downloads tab, or
+run the script with `--printings` (about 80 MB more download and 60 MB more database), to get
+every English printing of every card with Scryfall's daily prices. Without it the app shows one
+picture per card and no prices. Scryfall updates prices daily; press Update to refresh them.
 
 ## Where the data comes from
 
-- **Cards**: [Scryfall](https://scryfall.com) bulk data and card tags.
+- **Cards**: [Scryfall](https://scryfall.com) bulk data and card tags. Prices also come from
+  Scryfall (TCGplayer for dollars, Cardmarket for euros, Cardhoarder for tix) and are only as
+  fresh as your last download.
 - **Tournament decklists and results**:
   [MTGODecklistCache](https://github.com/Badaro/MTGODecklistCache), an archive of MTGO,
   melee.gg and TopDeck results from July 2024 to June 2025. It has no licence, so we only use it

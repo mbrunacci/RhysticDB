@@ -36,7 +36,10 @@ SECTIONS = {
 IGNORED_SECTIONS = {"about", "tokens"}
 
 QTY_RE = re.compile(r"^(\d+)\s*[xX]?\s+(.+)$")
-SET_SUFFIX_RE = re.compile(r"\s+(\([A-Za-z0-9]{2,6}\)(\s+[\w\-★]+)?|\[[A-Za-z0-9]{2,6}\])\s*$")
+# "(2X2) 117" (Arena, Moxfield) or "[2X2]" after the name: the set and collector number.
+SET_SUFFIX_RE = re.compile(
+    r"\s+(?:\((?P<set>[A-Za-z0-9]{2,6})\)(?:\s+(?P<num>[\w\-★]+))?|\[(?P<set2>[A-Za-z0-9]{2,6})\])\s*$"
+)
 FOIL_RE = re.compile(r"\s+\*[A-Za-z]\*\s*$")
 
 
@@ -46,6 +49,8 @@ class ParsedEntry:
     quantity: int
     board: str
     line: int
+    set_code: str | None = None  # printing, when the list names one
+    collector_number: str | None = None
 
 
 @dataclass
@@ -63,10 +68,14 @@ def _section(line: str) -> str | None:
     return None
 
 
-def _clean_name(name: str) -> str:
+def _clean_name(name: str) -> tuple[str, str | None, str | None]:
+    """The card name without foil marks and set suffix, plus the set code and number."""
     name = FOIL_RE.sub("", name)
-    name = SET_SUFFIX_RE.sub("", name)
-    return name.strip()
+    m = SET_SUFFIX_RE.search(name)
+    if not m:
+        return name.strip(), None, None
+    set_code = (m.group("set") or m.group("set2")).upper()
+    return name[: m.start()].strip(), set_code, m.group("num")
 
 
 def parse_list(text: str) -> ParseResult:
@@ -96,10 +105,10 @@ def parse_list(text: str) -> ParseResult:
 
         m = QTY_RE.match(line)
         qty, name = (int(m.group(1)), m.group(2)) if m else (1, line)
-        name = _clean_name(name)
+        name, set_code, number = _clean_name(name)
         if not name or qty < 1:
             result.errors.append((lineno, raw))
             continue
-        result.entries.append(ParsedEntry(name, qty, entry_board, lineno))
+        result.entries.append(ParsedEntry(name, qty, entry_board, lineno, set_code, number))
         seen_cards = True
     return result

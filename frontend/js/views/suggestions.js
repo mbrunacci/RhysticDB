@@ -9,7 +9,7 @@
 // current copy counts) until the user presses "Recalculate suggestions" or switches tabs.
 import { api } from "../api.js";
 import { formatName } from "../state.js";
-import { cardImage, creditHtml, deckButton, esc, icon, manaCost, openCardModal, pct, toast } from "../ui.js";
+import { cardImage, creditHtml, deckButton, esc, icon, manaCost, openCardModal, pct, toast, withDeckPicture } from "../ui.js";
 
 const chosenFormat = {}; // collection id -> format picked here when the deck has none
 const cache = {}; // collection id -> { key, result }
@@ -122,9 +122,8 @@ function draw(panel, collection, apply, r, stale) {
   if (!r.available) {
     panel.innerHTML = `
       <div class="row toolbar">${formatPicker}</div>
-      <div class="banner">No tournament decklists ${r.format ? `for ${esc(formatName(r.format))} ` : ""}yet. In <code>backend/</code> run
-        <code>uv run python -m rhysticdb.meta import-archive --format ${esc(r.format || "modern")}</code>
-        (no key needed), or <code>import-topdeck</code> with a TopDeck.gg key, then reload.</div>`;
+      <div class="banner">No tournament decklists ${r.format ? `for ${esc(formatName(r.format))} ` : ""}yet.
+        Get some on the <a href="#/downloads">Downloads page</a>.</div>`;
     bindPicker();
     return;
   }
@@ -171,7 +170,7 @@ function draw(panel, collection, apply, r, stale) {
         ? cards
             .map(
               (c, i) => `<div class="tile sugg" data-oid="${esc(c.oracle_id)}" ${hide(i)}>
-                ${cardImage(c, "data-details")}
+                ${cardImage(withDeckPicture(collection, c), "data-details")}
                 <div class="sugg-why"><div><strong>${esc(c.name)}</strong>${qty(c)}</div>${info(c)}</div>
                 <div class="tile-bar"><span class="spacer"></span>${buttons(c)}</div>
               </div>`,
@@ -333,7 +332,7 @@ function draw(panel, collection, apply, r, stale) {
   const best = arch[0];
   let archBlock;
   if (!best) {
-    archBlock = `<p class="muted small">No archetypes for ${esc(formatName(r.format))} yet. In <code>backend/</code> run <code>uv run python -m rhysticdb.meta archetypes --format ${esc(r.format)}</code> to find them.</p>`;
+    archBlock = `<p class="muted small">No archetypes for ${esc(formatName(r.format))} yet. Find them on the <a href="#/downloads">Downloads page</a>.</p>`;
   } else {
     const wr = best.win_rate;
     const mu = best.matchups;
@@ -431,7 +430,8 @@ function draw(panel, collection, apply, r, stale) {
     return allCards().find((c) => c.oracle_id === oid)?.name || "card";
   }
   function details(oid) {
-    const own = collection.cards.find((c) => c.oracle_id === oid);
+    const copies = collection.cards.filter((c) => c.oracle_id === oid);
+    const own = copies.find((c) => c.board === "main") || copies[0];
     const s = allCards().find((c) => c.oracle_id === oid) || { oracle_id: oid, name: nameOf(oid) };
     openCardModal(own || { oracle_id: oid, name: s.name, image_normal: s.image_normal });
   }

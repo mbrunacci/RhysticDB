@@ -119,6 +119,7 @@ class BulkDataManager:
         # client is only needed for index()/download(); status/clean/load work offline.
         self.client = client
         self.dir = (data_dir or settings.data_dir) / "scryfall"
+        self.expected_bytes: int | None = None  # size of the file being downloaded
 
     def meta_path(self, bulk_type: str) -> Path:
         return self.dir / f"{bulk_type}{META_SUFFIX}"
@@ -208,6 +209,7 @@ class BulkDataManager:
             )
 
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.expected_bytes = remote_size(info)
         tmp = self.dir / f"{bulk_type}{PART_SUFFIX}"
         try:
             # raw=True: keep the .gz file compressed on disk exactly as served.

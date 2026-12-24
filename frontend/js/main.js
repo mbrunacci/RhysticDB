@@ -3,8 +3,10 @@ import { api } from "./api.js";
 import { onActiveChange, refreshActive, setActive, state } from "./state.js";
 import { esc, initGlobalUi, loadIcons, toast } from "./ui.js";
 import { renderCollection } from "./views/collection.js";
+import { renderDownloads } from "./views/downloads.js";
 import { renderLibrary } from "./views/library.js";
 import { renderArchetype, renderCard, renderCompare, renderMeta, renderMetaDeck } from "./views/pages.js";
+import { renderSettings } from "./views/settings.js";
 import { renderSearch } from "./views/search.js";
 
 const routes = [
@@ -16,6 +18,8 @@ const routes = [
   [/^#\/meta\/([a-z]+)\/a\/(\d+)$/, (root, fmt, id) => renderArchetype(root, fmt, Number(id)), "meta"],
   [/^#\/meta\/deck\/(\d+)$/, (root, id) => renderMetaDeck(root, Number(id)), "meta"],
   [/^#\/card\/([0-9a-f-]+)(?:\/([a-z]+))?$/, (root, oid, fmt) => renderCard(root, oid, fmt), null],
+  [/^#\/downloads$/, (root) => renderDownloads(root), "downloads"],
+  [/^#\/settings$/, (root) => renderSettings(root), "settings"],
   [/^#\/compare(?:\/([^/]+))?(?:\/([^/]+))?$/, (root, a, b) => renderCompare(root, a, b), "decks"],
 ];
 
@@ -107,8 +111,8 @@ async function renderBanner() {
   }
   el.innerHTML = state.cardDb.count
     ? ""
-    : `<div class="banner">The local card database is empty, so cards can't be added to decks yet. In <code>backend/</code> run
-        <code>uv run rhysticdb bulk download oracle_cards</code> then <code>uv run rhysticdb cards import</code>, and reload.</div>`;
+    : `<div class="banner">The local card database is empty, so cards can't be added to decks yet.
+        Get the cards on the <a href="#/downloads">Downloads page</a>.</div>`;
 }
 
 async function init() {
@@ -122,6 +126,7 @@ async function init() {
     toast(`Could not reach the backend: ${e.message}`, "error");
   }
   renderBanner();
+  window.addEventListener("data-changed", renderBanner);
   window.addEventListener("hashchange", route);
   route();
 }

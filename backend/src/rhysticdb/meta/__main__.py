@@ -22,7 +22,6 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rhysticdb import db
 from rhysticdb.analysis import archetypes as arch
@@ -30,17 +29,12 @@ from rhysticdb.analysis.embeddings import CardSpace
 from rhysticdb.analysis.evaluate import hide_cards_test
 from rhysticdb.analysis.features import CardFeatures
 from rhysticdb.analysis.model import FormatModel, legal_pool
-from rhysticdb.config import settings
+from rhysticdb.config import MetaSettings, settings
 from rhysticdb.decks.formats import FORMATS, legality
 from rhysticdb.meta import decklistcache
 from rhysticdb.meta.importer import ImportStats, import_tournament, load_decks, summary
 from rhysticdb.meta.schema import init_meta
 from rhysticdb.meta.topdeck import TOPDECK_FORMATS, TopDeckClient, TopDeckError
-
-
-class MetaSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RHYSTICDB_", env_file=".env", extra="ignore")
-    topdeck_api_key: str | None = None
 
 
 def _connect():
@@ -80,7 +74,7 @@ async def _import_topdeck(
     )
     try:
         async with TopDeckClient(key) as client:
-            for a, b in windows:
+            for n, (a, b) in enumerate(windows, start=1):
                 tournaments = await client.search(fmt, a, b, participant_min=min_players)
                 if save_raw:
                     raw_dir = settings.data_dir / "topdeck_raw"
@@ -92,7 +86,8 @@ async def _import_topdeck(
                     total.add(import_tournament(conn, t, name_cache=names))
                 print(
                     f"  {a:%Y-%m-%d} to {b:%Y-%m-%d}: {len(tournaments)} tournaments "
-                    f"(so far {total.decks_with_lists} decklists, {total.matches} matches)"
+                    f"(so far {total.decks_with_lists} decklists, {total.matches} matches), "
+                    f"{n}/{len(windows)} requests"
                 )
     finally:
         conn.close()
