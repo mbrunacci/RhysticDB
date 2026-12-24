@@ -60,7 +60,7 @@ export async function renderMeta(root, fmt) {
   if (!status) return;
   const formats = status.filter((s) => s.lists);
   if (!formats.length) {
-    root.innerHTML = `<h2>Meta</h2><p class="muted">No tournament data yet. See docs/METAGAME.md for importing.</p>`;
+    root.innerHTML = `<h2>Meta</h2><p class="muted">No tournament data yet. Get some on the <a href="#/downloads">Downloads page</a>.</p>`;
     return;
   }
   fmt = fmt || formats[0].format;
@@ -76,7 +76,7 @@ export async function renderMeta(root, fmt) {
     return;
   }
   if (!data.archetypes.length) {
-    body.innerHTML = `<p class="muted">No archetypes for ${esc(formatName(fmt))} yet. In <code>backend/</code> run <code>uv run python -m rhysticdb.meta archetypes --format ${esc(fmt)}</code>.</p>`;
+    body.innerHTML = `<p class="muted">No archetypes for ${esc(formatName(fmt))} yet. Find them on the <a href="#/downloads">Downloads page</a>.</p>`;
     return;
   }
   const src = status.find((s) => s.format === fmt);

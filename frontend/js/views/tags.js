@@ -26,8 +26,8 @@ export async function renderTags(panel, collection) {
   }
   if (!data.available) {
     panel.innerHTML = `
-      <div class="banner">No oracle tags in the local database yet. In <code>backend/</code> run
-      <code>uv run rhysticdb bulk download oracle_tags</code> then <code>uv run rhysticdb cards import</code>, and reload.</div>`;
+      <div class="banner">No oracle tags in the local database yet.
+      Get the card tags on the <a href="#/downloads">Downloads page</a>.</div>`;
     return;
   }
   const refetch = () => renderTags(panel, collection);

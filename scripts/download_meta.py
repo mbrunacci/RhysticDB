@@ -16,9 +16,8 @@ What it does, in order (each step is safe to run again):
 5. Groups each format's decklists into archetypes (needed for the Meta pages and Suggestions).
 
 The first run takes about 10 to 15 minutes. Options: --formats, --since, --topdeck-days,
---printings, --skip-cards, --skip-topdeck (see --help). Scryfall updates prices daily; to
-refresh only them, run from backend/: `uv run rhysticdb bulk download default_cards` and then
-`uv run rhysticdb cards import` (about a minute).
+--printings, --skip-cards, --skip-topdeck (see --help). The Downloads tab in the app does the same
+piece by piece, and is the easy way to refresh prices or add formats later.
 """
 
 from __future__ import annotations

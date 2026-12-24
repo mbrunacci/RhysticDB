@@ -122,9 +122,8 @@ function draw(panel, collection, apply, r, stale) {
   if (!r.available) {
     panel.innerHTML = `
       <div class="row toolbar">${formatPicker}</div>
-      <div class="banner">No tournament decklists ${r.format ? `for ${esc(formatName(r.format))} ` : ""}yet. In <code>backend/</code> run
-        <code>uv run python -m rhysticdb.meta import-archive --format ${esc(r.format || "modern")}</code>
-        (no key needed), or <code>import-topdeck</code> with a TopDeck.gg key, then reload.</div>`;
+      <div class="banner">No tournament decklists ${r.format ? `for ${esc(formatName(r.format))} ` : ""}yet.
+        Get some on the <a href="#/downloads">Downloads page</a>.</div>`;
     bindPicker();
     return;
   }
@@ -333,7 +332,7 @@ function draw(panel, collection, apply, r, stale) {
   const best = arch[0];
   let archBlock;
   if (!best) {
-    archBlock = `<p class="muted small">No archetypes for ${esc(formatName(r.format))} yet. In <code>backend/</code> run <code>uv run python -m rhysticdb.meta archetypes --format ${esc(r.format)}</code> to find them.</p>`;
+    archBlock = `<p class="muted small">No archetypes for ${esc(formatName(r.format))} yet. Find them on the <a href="#/downloads">Downloads page</a>.</p>`;
   } else {
     const wr = best.win_rate;
     const mu = best.matchups;

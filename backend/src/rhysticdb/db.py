@@ -138,7 +138,9 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     # check_same_thread=False: FastAPI may open the connection and use it on different
     # worker threads within one request. Each request gets its own connection.
-    conn = sqlite3.connect(path, check_same_thread=False)
+    # timeout: a card import holds the write lock for up to half a minute, so wait for it instead
+    # of failing when a deck is edited meanwhile.
+    conn = sqlite3.connect(path, timeout=60, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")

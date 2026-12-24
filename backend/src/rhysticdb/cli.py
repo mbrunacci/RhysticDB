@@ -7,6 +7,7 @@ uv run rhysticdb bulk status                    # offline: what we have locally 
 uv run rhysticdb bulk clean oracle_cards        # delete one type (asks first)
 uv run rhysticdb bulk clean --all --yes         # delete everything without asking
 uv run rhysticdb cards import                   # load oracle_cards into the local database
+uv run rhysticdb cards import --only printings  # just one part: cards, tags or printings
 uv run rhysticdb cards status
 """
 
@@ -135,7 +136,7 @@ async def _bulk_download(bulk_type: str, force: bool) -> None:
         mgr = BulkDataManager(client)
 
         def progress(n: int) -> None:
-            print(f"\r  downloaded {_mb(n)}", end="", flush=True)
+            print(f"\r  downloaded {_mb(n)} of {_mb(mgr.expected_bytes)}", end="", flush=True)
 
         print(f"Checking {bulk_type}...")
         result = await mgr.download(bulk_type, force=force, progress=progress)
@@ -148,8 +149,40 @@ async def _bulk_download(bulk_type: str, force: bool) -> None:
             print(f"Already up to date: {result.path} (updated {result.updated_at})")
 
 
-def cards_import(mgr: BulkDataManager | None = None, db_path=None) -> int:
+PARTS = {"cards": "oracle_cards", "tags": "oracle_tags", "printings": "default_cards"}
+
+
+def _already_loaded(mgr: BulkDataManager, part: str, db_path=None) -> bool:
+    """True if the database already has the data of the downloaded file."""
+    updated_at = (mgr.local_meta(PARTS[part]) or {}).get("updated_at")
+    conn = db.connect(db_path or settings.db_path)
+    try:
+        db.init_db(conn)
+        return updated_at is not None and updated_at == db.get_state(
+            conn, f"{part}_source_updated_at"
+        )
+    finally:
+        conn.close()
+
+
+def cards_import(
+    mgr: BulkDataManager | None = None,
+    db_path=None,
+    only: str | None = None,
+    if_newer: bool = False,
+) -> int:
+    """Load the downloaded files into the database: everything, or `only` one of PARTS.
+    `if_newer` (with `only`) does nothing when the database already has that file's data."""
     mgr = mgr or BulkDataManager()
+    if only and if_newer and _already_loaded(mgr, only, db_path):
+        print("Already up to date")
+        return 0
+    if only in ("tags", "printings"):
+        if mgr.path(PARTS[only]) is None:
+            print(f"Not downloaded yet: uv run rhysticdb bulk download {PARTS[only]}")
+            return 1
+        (_tags_import if only == "tags" else _printings_import)(mgr, db_path)
+        return 0
     meta = mgr.local_meta("oracle_cards")
     if mgr.path("oracle_cards") is None:
         print("No oracle_cards download found. First run:")
@@ -165,6 +198,8 @@ def cards_import(mgr: BulkDataManager | None = None, db_path=None) -> int:
     finally:
         conn.close()
     print(f"Imported {count:,} cards into {db_path or settings.db_path}")
+    if only:
+        return 0
     _tags_import(mgr, db_path)
     _printings_import(mgr, db_path)
     return 0
@@ -198,6 +233,7 @@ def _tags_import(mgr: BulkDataManager, db_path=None) -> None:
     meta = mgr.local_meta("oracle_tags") or {}
     conn = db.connect(db_path or settings.db_path)
     try:
+        db.init_db(conn)
         print("Importing oracle tags...")
         n_tags, n_taggings = tags_repo.import_tags(
             conn, mgr.iter_records("oracle_tags"), meta.get("updated_at")
@@ -252,9 +288,13 @@ def main(argv: list[str] | None = None) -> int:
 
     cards_p = sub.add_parser("cards", help="local card database")
     cards_sub = cards_p.add_subparsers(dest="action", required=True)
-    cards_sub.add_parser(
+    imp = cards_sub.add_parser(
         "import",
-        help="load downloaded oracle_cards (and oracle_tags, if present) into the database",
+        help="load downloaded cards (and tags and printings, if present) into the database",
+    )
+    imp.add_argument("--only", choices=sorted(PARTS), help="load just this part")
+    imp.add_argument(
+        "--if-newer", action="store_true", help="with --only: skip if it is already loaded"
     )
     cards_sub.add_parser("status", help="show what the local card database contains")
 
@@ -262,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "cards":
             if args.action == "import":
-                return cards_import()
+                return cards_import(only=args.only, if_newer=args.if_newer)
             cards_status()
         elif args.action == "list":
             asyncio.run(_bulk_list())

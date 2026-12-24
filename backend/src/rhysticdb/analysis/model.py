@@ -500,5 +500,10 @@ class ModelCache:
                 self._models[fmt] = model
             return model
 
+    def clear(self) -> None:
+        """Forget every model, e.g. after new card data (which `data_key` doesn't see)."""
+        with self._lock:
+            self._models.clear()
+
 
 CACHE = ModelCache()

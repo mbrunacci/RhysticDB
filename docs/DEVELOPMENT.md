@@ -30,6 +30,7 @@ uv run rhysticdb bulk status                  # offline: what you have and how o
 uv run rhysticdb bulk clean oracle_cards      # delete a download (--all, -y to skip the question)
 uv run rhysticdb cards import                 # (re)build the card tables in data/rhysticdb.sqlite
                                               # (also tags and printings, when downloaded)
+uv run rhysticdb cards import --only printings  # just cards, tags or printings
 uv run rhysticdb cards status
 ```
 
@@ -53,6 +54,17 @@ uv run python -m rhysticdb.meta winrates --format modern
 
 How the analysis works (synergy, archetypes, playstyles, win rates, theme suggestions) is
 described in [METAGAME.md](METAGAME.md).
+
+## The Downloads page
+
+`downloads/catalog.py` knows what can be downloaded, what the database has, and which commands
+fetch it. `downloads/jobs.py` runs those commands (the same ones as above) in a separate process,
+one job at a time, and keeps their output for the page. So a new kind of download is a command
+line command first, and then an entry in `catalog.py`. Print `400/1600 files`, `3/12 requests` or
+`downloaded 5 MB of 80 MB` in a command to get a progress bar.
+
+Jobs live in memory: restarting the server (also when `--reload` sees a changed file) stops them.
+That is safe, just start the download again.
 
 ## Mana symbols
 
@@ -97,6 +109,7 @@ RhysticDB/
 │   │   ├── scryfall/         Polite API client (headers, rate limits, cache), bulk downloads
 │   │   ├── cards/            Local card database (repo.py), card tags (tags.py), printings and prices (printings.py)
 │   │   ├── decks/            Deck list parser, format rules, mana curve, deck service
+│   │   ├── downloads/        The Downloads page: what we have, background jobs
 │   │   ├── meta/             Tournament data: archive and TopDeck importers, CLI
 │   │   ├── analysis/         Synergy, archetypes, playstyles, win rates, suggestions, mana
 │   │   └── api/              HTTP routes used by the frontend

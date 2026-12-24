@@ -19,7 +19,7 @@ don't commit to `main` directly. Commit only when asked.
 - Python 3.10+, FastAPI, httpx, SQLite (`data/rhysticdb.sqlite`, git-ignored), plain HTML/JS
   frontend with ES modules (no build step), served by FastAPI.
 - `uv run uvicorn rhysticdb.main:app --reload` then http://127.0.0.1:8000
-- `uv run pytest` (164 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
+- `uv run pytest` (176 tests) and `uv run ruff check .` + `uv run ruff format .` must stay green
   (line length 100).
 - Card data: `uv run rhysticdb bulk download oracle_cards|oracle_tags`, `uv run rhysticdb cards import`.
 - Everything at once (cards, Modern + Pioneer archive, TopDeck if keyed, archetypes):
@@ -80,6 +80,11 @@ don't commit to `main` directly. Commit only when asked.
   up when downloaded (`download_meta.py --printings`). `collection_cards.printing_id` is the
   chosen printing; `detail()` adds `printings`, per-card `printing`/`prices` (chosen, else the
   cheapest printing) and deck `prices` (main + side). Parser/export keep "(SET) 123".
+- `downloads/`: Downloads tab (`#/downloads`, `api/downloads.py`). `jobs.py` runs our own CLI
+  commands as subprocesses, one job at a time (cancel stops the process tree; jobs are in memory),
+  `catalog.py` has the status per Scryfall file and per format (archive / recent / archetypes)
+  and builds the job steps. When a job ends, `main.py` clears the model `CACHE`. The CLI's
+  progress lines ("n/m files", "n/m requests", "downloaded x of y") drive the progress bars.
 - `main.py` sends `Cache-Control: no-cache` for page files so a pull never mixes old cached JS.
 
 ## Rules we follow

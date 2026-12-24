@@ -17,9 +17,11 @@ one importer.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -150,6 +152,23 @@ def import_file(
 # Download ----------------------------------------------------------------------
 
 
+def _remove_folder(path: Path) -> None:
+    """Delete a folder of ours. Git's files are read-only, which Windows refuses to delete."""
+
+    def make_writable(func, name, _error):
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+
+    if path.exists():
+        shutil.rmtree(path, onerror=make_writable)
+
+
+def clear_locks(root: Path) -> None:
+    """Remove the lock files git leaves behind when it is stopped halfway."""
+    for name in ("index.lock", "info/sparse-checkout.lock", "config.lock", "shallow.lock"):
+        (root / ".git" / name).unlink(missing_ok=True)
+
+
 def download(root: Path, fmt: str, sites: tuple[str, ...] = SITES) -> None:
     """Sparse git clone with only this format's files (a few thousand small JSON files),
     or add the format to an existing sparse clone. Needs git on the PATH."""
@@ -157,7 +176,10 @@ def download(root: Path, fmt: str, sites: tuple[str, ...] = SITES) -> None:
         raise RuntimeError("git is needed to download the archive")
     patterns = [f"/Tournaments/{site}/**/*{fmt}*" for site in sites]
     if not (root / ".git").is_dir():
-        root.parent.mkdir(parents=True, exist_ok=True)
+        # Clone next to it and rename at the end, so a stopped download is never half there.
+        part = root.with_name(root.name + ".part")
+        _remove_folder(part)
+        part.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             [
                 "git",
@@ -167,13 +189,14 @@ def download(root: Path, fmt: str, sites: tuple[str, ...] = SITES) -> None:
                 "--filter=blob:none",
                 "--no-checkout",
                 REPO_URL,
-                str(root),
+                str(part),
             ],
             check=True,
         )
         # Some archive paths are long; Windows git needs this to check them out.
-        subprocess.run(["git", "-C", str(root), "config", "core.longpaths", "true"], check=True)
-        subprocess.run(["git", "-C", str(root), "sparse-checkout", "init", "--no-cone"], check=True)
+        subprocess.run(["git", "-C", str(part), "config", "core.longpaths", "true"], check=True)
+        subprocess.run(["git", "-C", str(part), "sparse-checkout", "init", "--no-cone"], check=True)
+        part.rename(root)
         current = []
     else:
         out = subprocess.run(["git", "-C", str(root), "sparse-checkout", "list"],

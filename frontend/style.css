@@ -396,3 +396,22 @@ table.wide { width: 100%; }
 .printing img { width: 100%; border-radius: 6px; display: block; }
 .printing:hover { border-color: var(--border); }
 .printing.on, button.on[data-printing] { border-color: var(--accent); }
+
+/* Downloads page */
+.dl-head h2 { margin-right: auto; }
+.dl-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.7rem 0; border-top: 1px solid var(--border); }
+.dl-row button { flex: none; }
+.dl-new, .dl-running { background: #16365f; color: #9cc3ff; }
+.dl-ok, .dl-done { background: #15351f; color: #8fdcae; }
+.dl-failed { background: #4a1f1c; color: #ffb4ae; }
+.dl-options { gap: 1.5rem; margin: 0.5rem 0; }
+.dl-scroll { overflow-x: auto; }
+.dl-table td { vertical-align: top; padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.dl-table td button { margin-top: 0.4rem; padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+.dl-job { padding: 0.6rem 0; border-top: 1px solid var(--border); }
+.dl-job progress { width: 100%; height: 0.6rem; accent-color: var(--accent); margin-top: 0.4rem; }
+.dl-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-cancel { margin-left: auto; padding: 0.2rem 0.7rem; }
+.dl-log { max-height: 14rem; overflow: auto; font-size: 0.8rem; white-space: pre-wrap; }
+button:disabled { opacity: 0.55; cursor: default; }
+#dl-storage code { overflow-wrap: anywhere; }
